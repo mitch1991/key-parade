@@ -7,6 +7,18 @@ mkdir -p "$app/Contents/MacOS"
 export CLANG_MODULE_CACHE_PATH="${TMPDIR:-/tmp}/key-parade-modules"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+icons="$tmp/AppIcon.iconset"
+mkdir -p "$icons" "$app/Contents/Resources"
+for size in 16 32 128 256 512; do
+    for scale in 1 2; do
+        pixels=$((size * scale))
+        suffix=""
+        if [[ $scale == 2 ]]; then suffix="@2x"; fi
+        sips -z "$pixels" "$pixels" Assets/AppIcon.png \
+            --out "$icons/icon_${size}x${size}${suffix}.png" >/dev/null
+    done
+done
+iconutil -c icns "$icons" -o "$app/Contents/Resources/AppIcon.icns"
 compile() {
     xcrun swiftc -O -swift-version 5 -target "$1-apple-macosx13.0" Sources/*.swift -o "$tmp/$1"
 }
