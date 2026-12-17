@@ -36,6 +36,14 @@ The smoke test requires a graphical login. Neither test captures input. The loca
 
 Pushes to main and pull requests build and test both architectures without using signing secrets. Tests run on the native architecture of the GitHub-hosted Mac.
 
+### Maintainer setup on macOS
+
+For the existing Diskmap signing setup, review and double-click [setup-signing.command](setup-signing.command) in Finder. It targets **mitch1991/key-parade** and requires GitHub CLI, Xcode with notarytool, and the matching Developer ID Application certificate and private key in `~/.diskmap-signing/developer_id.cer` and `~/.diskmap-signing/developer_id.key`. Run `./setup-signing.command --check` for a certificate-only preflight.
+
+Confirm the destination, sign in at [Apple Account](https://account.apple.com/) in the browser and create an app-specific password under **Sign-In and Security**. Enter the email and app-specific password in Terminal. Never enter your regular Apple password there. The helper checks notarization access and uploads the five secrets below, including a newly password-protected copy of the signing key. It does not publish a release. If an upload fails, rerun the setup before releasing.
+
+### Manual configuration
+
 Configure these [Actions repository secrets](https://github.com/mitch1991/key-parade/settings/secrets/actions) before releasing. Never commit credentials or paste them into an issue.
 
 | Secret | Value |
