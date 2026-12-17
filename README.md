@@ -38,7 +38,7 @@ Pushes to main and pull requests build and test both architectures without using
 
 ### Maintainer setup on macOS
 
-For the existing Diskmap signing setup, review and double-click [setup-signing.command](setup-signing.command) in Finder. It targets **mitch1991/key-parade** and requires GitHub CLI, Xcode with notarytool, and the matching Developer ID Application certificate and private key in `~/.diskmap-signing/developer_id.cer` and `~/.diskmap-signing/developer_id.key`. Run `./setup-signing.command --check` for a certificate-only preflight.
+Review and double-click [setup-signing.command](setup-signing.command) in Finder. It targets **mitch1991/key-parade** and requires GitHub CLI, Xcode with notarytool, and a matching Developer ID Application certificate and private key. The helper looks for `developer_id.cer` (DER) and `developer_id.key` (PEM) in `~/.config/key-parade/signing`. To reuse an existing folder without copying the key, run `git config --local keyparade.signingDir "/absolute/path/to/signing-folder"` from this checkout. Run `./setup-signing.command --check` for a certificate-only preflight.
 
 Confirm the destination, sign in at [Apple Account](https://account.apple.com/) in the browser and create an app-specific password under **Sign-In and Security**. Enter the email and app-specific password in Terminal. Never enter your regular Apple password there. The helper checks notarization access and uploads the five secrets below, including a newly password-protected copy of the signing key. It does not publish a release. If an upload fails, rerun the setup before releasing.
 

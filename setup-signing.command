@@ -7,7 +7,9 @@ ulimit -c 0
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 unset GH_DEBUG DEBUG
 repo=mitch1991/key-parade
-dir="$HOME/.diskmap-signing"
+cd "$(dirname "$0")"
+dir=$(git config --local --get keyparade.signingDir 2>/dev/null || true)
+dir=${KEY_PARADE_SIGNING_DIR:-${dir:-"$HOME/.config/key-parade/signing"}}
 cert="$dir/developer_id.cer"
 key="$dir/developer_id.key"
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -19,7 +21,7 @@ team=$(awk '$1=="organizationalUnitName" {print $3}' <<<"$subject")
     fail "Expected a Developer ID Application certificate with a team ID."
 openssl x509 -inform DER -in "$cert" -noout -checkend 0 >/dev/null ||
     fail "Developer ID certificate expired."
-printf 'Found Diskmap Developer ID certificate for team %s.\n' "$team"
+printf 'Key Parade — Developer ID team %s.\n' "$team"
 if [[ ${1:-} == --check ]]; then
     echo "Certificate preflight passed. Private key and accounts were not accessed."
     exit 0
@@ -52,31 +54,69 @@ echo "Use your Apple Developer account. Never enter your normal Apple password h
 echo "At https://account.apple.com choose Sign-In and Security → App-Specific Passwords."
 echo "Create one named Key Parade, or use an existing app-specific password."
 open https://account.apple.com/ || true
-read -r -p "Apple Account email: " appleID
-[[ "$appleID" == ?*@?*.* ]] || fail "Expected an email address."
-IFS= read -rs -p "App-specific password (xxxx-xxxx-xxxx-xxxx): " appPassword
-printf '\n'
-[[ "$appPassword" =~ ^[a-zA-Z]{4}(-[a-zA-Z]{4}){3}$ ]] ||
-    fail "Expected an Apple app-specific password including the hyphens."
+# Keep credentials out of process arguments. Only report known error categories,
+# never raw terminal output, which may include account or submission details.
+verify_apple() {
+    printf '%s\n' "$appPassword" | KP_EMAIL="$appleID" KP_TEAM="$team" expect -c '
+        log_user 0
+        set timeout 60
+        gets stdin password
+        spawn -noecho xcrun notarytool history --apple-id $env(KP_EMAIL) --team-id $env(KP_TEAM)
+        expect {
+            -re {[Pp]assword[^\r\n]*:} {send -- "$password\r"}
+            timeout {exit 10}
+            eof {exit 10}
+        }
+        unset password
+        expect {
+            timeout {exit 11}
+            eof {
+                set result [wait]
+                if {[llength $result] == 4 && [lrange $result 2 3] eq "0 0"} {exit 0}
+                set detail $expect_out(buffer)
+                if {[regexp -nocase {401|invalid credentials|incorrect apple|authentication failed} $detail]} {exit 12}
+                if {[regexp -nocase {403|not authorized|not a member|team id|team identifier} $detail]} {exit 13}
+                if {[regexp -nocase {network|could not connect|timed out|offline|NSURLError|connection} $detail]} {exit 14}
+                if {[regexp -nocase {agreement|contract} $detail]} {exit 15}
+                exit 16
+            }
+        }
+    '
+}
 
-# Drive Apple's secure terminal prompt so the password isn't visible in ps.
-echo "Checking notarization access with Apple…"
-printf '%s\n' "$appPassword" | KP_EMAIL="$appleID" KP_TEAM="$team" expect -c '
-    log_user 0
-    set timeout 60
-    gets stdin password
-    spawn -noecho xcrun notarytool history --apple-id $env(KP_EMAIL) --team-id $env(KP_TEAM)
-    expect {
-        -re {(?i)password[^\r\n]*:} {send -- "$password\r"}
-        timeout {exit 1}
-        eof {exit 1}
-    }
-    unset password
-    expect {
-        timeout {exit 1}
-        eof {exit [lindex [wait] 3]}
-    }
-' || fail "Could not validate with Apple. Check your email, team membership, app-specific password and connection. No GitHub secrets were changed."
+while true; do
+    read -r -p "Apple Account email: " appleID
+    [[ "$appleID" == ?*@?*.* ]] || { echo "Enter the Apple Account email."; continue; }
+    IFS= read -rs -p "App-specific password (xxxx-xxxx-xxxx-xxxx): " appPassword
+    printf '\n'
+    # Accept spaces, nonbreaking spaces, and hyphens added by the clipboard.
+    appPassword=$(printf '%s' "$appPassword" | LC_ALL=C tr -d '[:space:]-' | sed 's/[  ‐‑–—]//g')
+    if ! [[ "$appPassword" =~ ^[a-zA-Z0-9]{16}$ ]]; then
+        echo "The pasted value must contain 16 letters or digits. Copy only the app-specific password."
+        continue
+    fi
+    appPassword="${appPassword:0:4}-${appPassword:4:4}-${appPassword:8:4}-${appPassword:12:4}"
+    echo "Checking notarization access with Apple…"
+    if verify_apple; then
+        echo "Apple verified notarization access."
+        break
+    else
+        status=$?
+    fi
+    unset appPassword
+    echo "No GitHub secrets were changed."
+    case "$status" in
+        10) fail "Xcode notarytool did not show its password prompt. Check xcrun notarytool --version." ;;
+        11) fail "Apple did not respond within 60 seconds. Check connectivity and retry." ;;
+        12) echo "Apple rejected the credentials (authentication). Check the account email and generate a fresh app-specific password for that account." ;;
+        13) echo "Apple denied access to team $team. Use an account with Developer ID notarization access for this team." ;;
+        14) fail "notarytool reported a network problem. Check your internet connection and VPN." ;;
+        15) fail "Check for pending agreements at https://developer.apple.com/account/." ;;
+        *) fail "Notarization check failed (code $status). For Apple's diagnostic, run xcrun notarytool history --team-id $team --apple-id YOUR_EMAIL and enter the app-specific password at its hidden prompt." ;;
+    esac
+    read -r -p "Try another login? [y/N] " answer
+    [[ "$answer" == [yY] ]] || exit 1
+done
 
 upload() {
     printf 'Setting %s…\n' "$1"
