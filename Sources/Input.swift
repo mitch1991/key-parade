@@ -69,6 +69,10 @@ final class Chimes {
     private var players = [AVAudioPlayerNode]()
     private var notes = [AVAudioPCMBuffer]()
     private var next = 0
+    var volume: Float {
+        get { engine.mainMixerNode.outputVolume }
+        set { engine.mainMixerNode.outputVolume = newValue }
+    }
     init() {
         let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
         for _ in 0..<8 {

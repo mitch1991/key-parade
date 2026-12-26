@@ -44,6 +44,7 @@ struct Pop {
 final class Stage: NSView {
     var world = worlds[0]
     var motion = true
+    var mode = 0
     var lifetime = 2.6
     var pops = [Pop]()
     var hold = Hold()
@@ -55,7 +56,14 @@ final class Stage: NSView {
         let d = min(180,min(bounds.height,bounds.width)*0.22) * Double.random(in:0.69...1)
         let p = point ?? NSPoint(x:Double.random(in:d*0.6...bounds.width-d*0.6),
                                  y:Double.random(in:d*0.6...bounds.height-d*0.9))
-        let glyph = keyNames[code] ?? world.friends.randomElement()!
+        let mapped = keyNames[code]
+        let glyph: String
+        switch mode {
+        case 1: glyph = mapped.flatMap { $0.allSatisfy(\.isLetter) ? $0 : nil } ?? String("ABCDEFGHIJKLMNOPQRSTUVWXYZ".randomElement()!)
+        case 2: glyph = mapped.flatMap { $0.allSatisfy(\.isNumber) ? $0 : nil } ?? String(Int.random(in:0...9))
+        case 3: glyph = world.friends.randomElement()!
+        default: glyph = mapped ?? world.friends.randomElement()!
+        }
         pops.append(Pop(birth:now,point:p,glyph:glyph,hue:candy.randomElement()!,
                         tilt:Double.random(in:-0.3...0.3),diameter:d))
         if pops.count > 42 { pops.removeFirst() }

@@ -1,6 +1,6 @@
 # Key Parade
 
-Key Parade is an offline macOS keyboard playground. Press a key or click to make musical notes, colorful letters and shapes in 12 illustrated worlds. Choose a world, adjust how long the shapes stay visible, or turn off sound, motion or the idle demo.
+Key Parade is a macOS keyboard playground that works offline. Press a key or click to make musical notes, colorful letters and shapes in 12 illustrated worlds. Choose a world, adjust how long the shapes stay visible, or turn off sound, motion or the idle demo. Choose letters, numbers, shapes & friends, or everything; adjust volume and optionally set a 5, 10 or 20 minute play limit. Preferences are saved locally. A play limit returns the Mac to normal typing, so only enable it with an adult nearby.
 
 ![All twelve Key Parade worlds](Worlds.png)
 
@@ -12,11 +12,17 @@ Open **Key Parade.app**. Click **Enable Accessibility**, then enable Key Parade 
 
 Hold the primary mouse or trackpad button inside **HOLD** at the upper left of the play display for two uninterrupted seconds. Moving outside or releasing early cancels. Other connected screens are covered during play. Quit from the setup screen with Command-Q.
 
+## Automatic updates
+
+Starting with version 1.1.0, signed releases check the public GitHub release feed on launch and at most hourly while the setup screen is open. An available newer stable release is downloaded and verified against its SHA-256 checksum, the installed app’s Developer ID team and bundle identifier, and Gatekeeper. The update replaces the app atomically on normal quit; reopen it to use the new version. You can also click **Install & Quit** when an update is ready. No update installs while the keyboard is intercepted.
+
+Automatic checks are enabled by default; turn off **Automatic updates** to cancel them and discard any staged update. **Check now** remains available for a manual check and installation. These checks need internet access, but gameplay does not. Ad hoc development builds cannot self-update. If the installed application is on a read-only volume or cannot be replaced, use the Releases link and install the notarized ZIP manually. Existing versions before 1.1.0 need a one-time manual upgrade.
+
 ## Before handing over the keyboard
 
 Save open work and check the mouse works. With an adult present, try Command-Space, Command-Tab, Command-Q, Command-Option-Escape, Escape, the function row and any custom shortcuts. Check that play stays active and nothing else opens. Confirm the hold gesture restores normal typing. Repeat after macOS updates or changing keyboard utilities.
 
-The app uses macOS kiosk presentation options and a filtering Quartz session event tap while playing. It discards ordinary keyboard events and media-key messages after using key codes for visuals and notes. It uses US physical key positions. No typing history, network service, login item or system settings changes are required beyond granting Accessibility access.
+The app uses macOS kiosk presentation options and a filtering Quartz session event tap while playing. It discards ordinary keyboard events and media-key messages after using key codes for visuals and notes. It uses US physical key positions. No typing history is collected; play works without a network service, login item or system settings changes beyond granting Accessibility access.
 
 macOS may still process protected shortcuts, hardware controls, Touch ID, power, trackpad gestures or events handled earlier by other software. This is a supervised toy. If focus, event interception or display availability is lost, play can stop automatically and normal input can resume. If the mouse disconnects, reconnect it. If the app hangs, macOS can disable the event tap. Ending the process also removes the tap.
 
@@ -62,4 +68,4 @@ base64 -i /path/to/DeveloperID.p12 | gh secret set MACOS_CERT_P12 --repo mitch19
 
 Set a new three-part version in `CFBundleShortVersionString` and increment `CFBundleVersion` in Info.plist. After merging to main, run **Actions → Build and release → Run workflow** on main or push a matching tag such as `v1.0.0`. Use one trigger per release. Manual runs create the tag when publishing.
 
-The release job signs with hardened runtime and a timestamp, submits to Apple, staples and validates the ticket, then checks Gatekeeper. Only a verified build is published with a SHA-256 checksum. Protect main and release tags, and review workflow changes before merging.
+The release job signs with hardened runtime and a timestamp, submits to Apple, staples and validates the ticket, then checks Gatekeeper. Only a verified build is published with a SHA-256 checksum. The updater expects the existing versioned universal ZIP and its matching .sha256 asset, so keep those names unchanged. The signing job also exercises the updater’s extraction, Developer ID and Gatekeeper checks against the exact signed release ZIP before publishing. Test an upgrade from the previous signed version before publishing broadly. Protect main and release tags, and review workflow changes before merging.

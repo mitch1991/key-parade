@@ -44,5 +44,6 @@ spctl --assess --type execute --verbose "$app"
 mkdir -p dist
 archive="Key-Parade-$VERSION-universal.zip"
 ditto -c -k --keepParent "$app" "dist/$archive"
+"$app/Contents/MacOS/KeyParade" --verify-update-archive "dist/$archive"
 cd dist
 shasum -a 256 "$archive" > "$archive.sha256"
