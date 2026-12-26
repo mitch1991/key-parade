@@ -21,7 +21,13 @@ let worlds = [
     World("Dino Valley",0xff9375,0xffeea5,"🦕🦖🥚🌋🐾🌴"),
     World("Fireflies",0x161b48,0x158581,"🌙🦉🍄🐞✨🦊"),
     World("Balloon Ride",0xff9687,0xffebba,"🎈🦋🪁🛩️☁️🐦"),
-    World("Rainbow Road",0x45248b,0xff83b6,"🌈🚗🚕🚙🏎️🚌🛵")
+    World("Rainbow Road",0x45248b,0xff83b6,"🌈🚗🚕🚙🏎️🚌🛵"),
+    World("Farm",0x9cdbfa,0xffe9aa,"🐮🐷🐔🐑🐴🐥🚜"),
+    World("Construction",0x8bd1f4,0xffdb99,"🚜🚧🚛🏗️👷🦺🧱"),
+    World("Candyland",0xffb6cf,0xffebbd,"🍭🍬🧁🍩🍦🍓🍒"),
+    World("Train Town",0x9cdaf4,0xffe2ad,"🚂🚃🚆🚉🌳🐦🚦"),
+    World("Beach",0x70d9f6,0xffe5a3,"🦀🐚🐬🐠🏖️🐢⛵️"),
+    World("Christmas Village",0x202f64,0x9bbbe0,"🎄⛄️🦌🎁🔔❄️🛷")
 ]
 let candy = [0xff526e,0xffb534,0x27c9a2,0x4888ff,0xb577ee,0xf868b6]
 extension NSColor {
@@ -73,26 +79,63 @@ final class Stage: NSView {
     var onPINSuccess: ()->Void = {}
     var onClick: (NSPoint,String?)->Void = { _,_ in }
     var corner:NSRect { NSRect(x:20,y:bounds.height-76,width:56,height:56) }
+    private(set) var activity:ActivityBoard?
+    private var sceneStarted = ProcessInfo.processInfo.systemUptime
+    var isCalm:Bool { playMode == .calm }
+    var isActivity:Bool { playMode.isMiniGame }
     private var playMode:PlayMode { PlayMode(rawValue:mode) ?? .discovery }
+
+    func beginActivity(now:Double) {
+        sceneStarted = now
+        activity = isActivity ? ActivityBoard(mode:playMode,now:now,world:world) : nil
+        needsDisplay = true
+    }
+    var activityPrompt:String? { activity?.prompt }
+    func activityTick(now:Double,drawFrame:Bool) -> String? {
+        guard let activity else { return nil }
+        if activity.update(now:now) { needsDisplay = true; return activity.prompt }
+        if drawFrame && activity.needsAnimation(now:now,motion:motion) { needsDisplay = true }
+        return nil
+    }
+    func activityHit(_ code:Int,point:NSPoint?,now:Double) -> ActivityResponse? {
+        guard let activity else { return nil }
+        let response = activity.hit(code:code,point:point,bounds:bounds,now:now,motion:motion)
+        needsDisplay = true
+        if let response, playMode != .counting { addItem(response.item,at:response.position,now:now) }
+        return response
+    }
+    var summary:String {
+        switch playMode {
+        case .findAnimal,.findShape:return "You found \(count) matches!"
+        case .musician:return "You played \(count) notes!"
+        case .counting:return "You counted \(count) friends!"
+        case .balloons:return "You popped \(count) balloons!"
+        default:return "You made \(count) pops!"
+        }
+    }
 
     @discardableResult
     func add(_ code:Int, at point:NSPoint? = nil, now:Double, friend:String? = nil) -> PlayItem {
-        let d = min(180,max(2,min(bounds.height,bounds.width)*0.22)) * Double.random(in:0.69...1)
+        let item = playItem(mode:playMode,code:code,world:world,name:childName,count:max(0,count-1),friend:friend)
+        addItem(item,at:point,now:now)
+        return item
+    }
+    private func addItem(_ item:PlayItem,at point:NSPoint?,now:Double) {
+        let d = min(isCalm ? 114 : 180,max(2,min(bounds.height,bounds.width)*0.22)) * Double.random(in:0.69...1)
         let p = point ?? NSPoint(x:Double.random(in:d*0.6...max(d*0.6,bounds.width-d*0.6)),
                                  y:Double.random(in:d*0.6...max(d*0.6,bounds.height-d*0.9)))
-        let item = playItem(mode:playMode,code:code,world:world,name:childName,count:max(0,count-1),friend:friend)
         let caption: String? = playMode == .colors || playMode == .animals ? item.pronunciation : nil
         pops.append(Pop(birth:now,point:p,glyph:item.glyph,hue:item.hue ?? candy.randomElement()!,
                         tilt:Double.random(in:-0.3...0.3),diameter:d,caption:caption,colorLesson:playMode == .colors))
-        if pops.count > 42 { pops.removeFirst() }
+        let limit = isCalm ? 8 : 42
+        if pops.count > limit { pops.removeFirst(pops.count-limit) }
         needsDisplay = true
-        return item
     }
 
     // Fixed, independently hit-tested world characters. In learning modes their
     // click still generates the current lesson rather than changing the mode.
     private func friends(at time:Double) -> [(glyph:String,point:NSPoint,size:CGFloat)] {
-        guard friendsEnabled, bounds.width > 190, bounds.height > 150 else { return [] }
+        guard friendsEnabled, !isActivity, !isCalm, bounds.width > 190, bounds.height > 150 else { return [] }
         let icons = playMode == .animals ? animals.map(\.glyph) : world.friends
         let size = min(76,max(35,min(bounds.width,bounds.height)*0.095))
         let xs = [0.16,0.50,0.84]
@@ -104,7 +147,7 @@ final class Stage: NSView {
     func sampleTrail(_ point:NSPoint,now:Double) -> Bool {
         let before = trail.count
         trail.removeAll { now-$0.birth > 0.65 }
-        guard motion, trailEnabled, bounds.contains(point), !corner.contains(point) else {
+        guard motion, trailEnabled, !isCalm, bounds.contains(point), !corner.contains(point) else {
             return before != trail.count
         }
         let moved = lastTrailPoint.map { hypot(point.x-$0.x,point.y-$0.y) >= 6 } ?? true
@@ -167,6 +210,7 @@ final class Stage: NSView {
             if primary { hold.start = ProcessInfo.processInfo.systemUptime }
             return
         }
+        if isActivity { onClick(p,nil); return }
         let friend = friends(at:ProcessInfo.processInfo.systemUptime).first {
             hypot($0.point.x-p.x,$0.point.y-p.y) <= $0.size*0.65
         }
@@ -205,7 +249,12 @@ final class Stage: NSView {
     }
     override func draw(_ dirtyRect:NSRect) {
         let now = ProcessInfo.processInfo.systemUptime
-        scenery(world,in:bounds,time:motion ? now : 0)
+        let sceneTime = motion ? max(0,now-sceneStarted)*(isCalm ? 0.22 : 1) : 0
+        scenery(world,in:bounds,time:sceneTime)
+        if isCalm {
+            NSColor(hex:0x31435c).withAlphaComponent(0.23).set(); bounds.fill()
+        }
+        activity?.draw(in:bounds,now:now,motion:motion)
         for friend in friends(at:now) {
             let reacted = friendReaction.map { abs($0.point.x-friend.point.x) < 1 && now-$0.birth < 0.55 } ?? false
             let bounce = reacted && motion ? 12*sin(max(0,1-(now-(friendReaction?.birth ?? now))/0.55)*Double.pi) : 0
@@ -223,16 +272,16 @@ final class Stage: NSView {
         }
         for pop in pops {
             let t = max(0,min(1,(now-pop.birth)/lifetime))
-            let scale = motion ? min(1,t*17)+0.13*sin(min(1,t*6)*Double.pi) : 1
+            let scale = motion ? (isCalm ? 0.78+0.22*min(1,t*2) : min(1,t*17)+0.13*sin(min(1,t*6)*Double.pi)) : 1
             let d = pop.diameter*scale
             if d<2 { continue }
             NSGraphicsContext.saveGraphicsState()
             let ctx = NSGraphicsContext.current!.cgContext
-            ctx.translateBy(x:pop.point.x,y:pop.point.y+(motion ? t*64 : 0))
-            ctx.rotate(by:motion ? pop.tilt * (1 + sin(t * 5)) : 0)
+            ctx.translateBy(x:pop.point.x,y:pop.point.y+(motion ? t*(isCalm ? 24 : 64) : 0))
+            ctx.rotate(by:motion && !isCalm ? pop.tilt * (1 + sin(t * 5)) : 0)
             ctx.setAlpha(min(1,(1-t)*5))
             let color = NSColor(hex:pop.hue)
-            for i in 0..<8 {
+            for i in 0..<(isCalm ? 0 : 8) {
                 let angle = Double(i)*Double.pi/4 + (motion ? t*1.6 : 0)
                 let r = d*(motion ? 0.55+0.32*min(1,t*4) : 0.63)
                 let a = d*0.046*(1-t)
@@ -276,7 +325,7 @@ final class Stage: NSView {
             NSGraphicsContext.restoreGraphicsState()
         }
         NSColor(hex:0x192048).withAlphaComponent(0.86).set()
-        NSBezierPath(roundedRect:NSRect(x:bounds.midX-55,y:14,width:110,height:36),xRadius:18,yRadius:18).fill()
+        NSBezierPath(roundedRect:NSRect(x:bounds.midX-83,y:14,width:166,height:36),xRadius:18,yRadius:18).fill()
         NSBezierPath(ovalIn:corner).fill()
         label("HOLD",corner.midX,corner.midY,11)
         let ring = NSBezierPath()
@@ -284,8 +333,9 @@ final class Stage: NSView {
                        startAngle:90,endAngle:90-360*fraction,clockwise:true)
         NSColor.white.set(); ring.lineWidth=4
         if fraction>0 { ring.stroke() }
-        label("✦  \(count)",bounds.midX,32,18)
-        if celebrateEnabled, let celebration, now-celebration < 2.1 {
+        let score = activity?.progressLabel ?? ""
+        label(score.isEmpty ? "✦  \(count)" : score,bounds.midX,32,score.isEmpty ? 18 : 14)
+        if celebrateEnabled, !isCalm, !isActivity, let celebration, now-celebration < 2.1 {
             let rect = NSRect(x:bounds.midX-130,y:bounds.height*0.75,width:260,height:70)
             NSColor(hex:0x252b53).withAlphaComponent(0.93).set()
             NSBezierPath(roundedRect:rect,xRadius:28,yRadius:28).fill()

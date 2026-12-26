@@ -2,9 +2,21 @@ import Foundation
 import CryptoKit
 
 enum PlayMode: Int, CaseIterable {
-    case discovery, alphabet, numbers, shapes, animals, colors, name
+    case discovery, alphabet, numbers, shapes, animals, colors, name, findAnimal, findShape, musician, balloons, calm, counting
     var title: String {
-        ["Discovery", "Alphabet", "Numbers", "Shapes & friends", "Animals", "Colors", "My name"][rawValue]
+        ["Discovery", "Alphabet", "Numbers", "Shapes & friends", "Animals", "Colors", "My name", "Find the animal", "Find the color & shape", "Little musician", "Balloon pop", "Calm mode", "Counting"][rawValue]
+    }
+    var isMiniGame: Bool { [.findAnimal,.findShape,.musician,.balloons,.counting].contains(self) }
+    var instructions: String? {
+        switch self {
+        case .findAnimal: return "Match the animal using the mouse or keys 1–3. No penalty for mistakes."
+        case .findShape: return "Match both the color and shape using the mouse or keys 1–3."
+        case .musician: return "Play the on-screen piano or press any key to make a note."
+        case .balloons: return "Click a floating balloon or press any key to pop one."
+        case .calm: return "Gentle motion, soft colors, fewer effects and quieter sound."
+        case .counting: return "Each press adds an object. Count from one to ten, then start again."
+        default: return nil
+        }
     }
 }
 enum SoundTheme: Int, CaseIterable {
@@ -64,6 +76,8 @@ func playItem(mode: PlayMode, code: Int, world: World, name: String, count: Int,
     case .colors:
         let color = learningColors[Int.random(in:0..<learningColors.count)]
         return PlayItem(glyph:"●",pronunciation:color.name,hue:color.hex)
+    case .calm: return PlayItem(glyph:["☁️","✦","🌙","♡","✧"].randomElement()!,hue:[0x7898b9,0x9b94bb,0x78b6af].randomElement()!)
+    case .findAnimal,.findShape,.musician,.balloons,.counting: return PlayItem(glyph:"✦") // Dedicated activity board handles input.
     case .name:
         let letters = nameLetters(name)
         let letter = letters.isEmpty ? alphabet.randomElement()! : letters[max(0,count) % letters.count]

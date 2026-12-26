@@ -1,8 +1,18 @@
 # Key Parade
 
-Key Parade is a macOS keyboard playground that works offline. Press a key or click to make musical notes, colorful letters and shapes in 12 illustrated worlds. Choose a world, adjust how long the shapes stay visible, or turn off sound, motion or the idle demo. Choose Discovery, Alphabet, Numbers, Shapes & Friends, Animals, Colors, or My Name. Adjust the sound theme, voice and volume, and optionally set a 5, 10 or 20 minute play limit. Preferences are saved locally. A play limit returns the Mac to normal typing, so only enable it with an adult nearby.
+Key Parade is a macOS keyboard playground that works offline. Press a key or click to make musical notes, colorful letters and shapes in 18 illustrated worlds. Choose a world, adjust how long the shapes stay visible, or turn off sound, motion or the idle demo. Choose from free play, learning modes, interactive mini-games and Calm mode. Adjust the sound theme, voice and volume, and optionally set a 5, 10 or 20 minute play limit. Preferences are saved locally. A play limit returns the Mac to normal typing, so only enable it with an adult nearby.
 
-![All twelve Key Parade worlds](Worlds.png)
+![Original twelve Key Parade worlds](Worlds.png)
+
+## What's new in 1.3.0
+
+- Six illustrated worlds: Farm, Construction, Candyland, Train Town, Beach and Christmas Village. The original worlds also have new moving characters, vehicles, clouds, swaying plants, fish, rockets, and other scene-specific ambient details. The same renderer runs in home previews and play; turning Motion off freezes all world animation.
+- Find the Animal and Find the Color & Shape: match one of three choices using the mouse or number keys 1–3. Visual samples and optional spoken prompts help pre-readers; mistakes never reduce the score.
+- Little Musician: ten playable piano keys with sound and note highlights. Use A S D F G H J K L ; or any other key to play notes. Musical themes use the existing original synthesized sound bank.
+- Balloon Pop: six drifting balloons to click, or press any key to pop one. Balloons respawn; with Motion off, targets stay stationary.
+- Counting: add one friend per press, count aloud if voice is enabled, and cycle from one through ten. During rapid presses, speech catches up to the latest number rather than queuing a long backlog.
+- Calm Mode: slower scenery, gentler colors and pop animations, fewer simultaneous pops, no mouse sparkles or celebrations, and sound limited to 25% of application volume.
+- The existing exit hold, optional PIN, session limits, fail-safe keyboard interception and automatic updates remain unchanged. Mini-games still require adult supervision.
 
 ## What's new in 1.2.0
 

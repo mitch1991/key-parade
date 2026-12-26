@@ -58,6 +58,7 @@ final class App:NSObject, NSApplicationDelegate {
     var worldChanged = 0.0
     var activeWorldIndex = 0
     var lastSpeech = 0.0
+    var pendingPrompt:String?
     lazy var voice = LearningVoice()
     lazy var sounds = Chimes()
     var home:NSWindow!
@@ -102,23 +103,47 @@ final class App:NSObject, NSApplicationDelegate {
                 precondition(preview.pops.count == 42)
                 preview.draw(preview.bounds)
             }
-            for mode in PlayMode.allCases.map(\.rawValue) {
-                preview.mode = mode
+            for mode in PlayMode.allCases {
+                preview.mode = mode.rawValue
                 preview.pops.removeAll()
-                for code in 0..<100 { preview.add(code,now:now) }
-                precondition(preview.pops.count == 42)
+                preview.beginActivity(now:now)
+                if mode.isMiniGame {
+                    for code in 0..<15 { _ = preview.activityHit(code,point:nil,now:now) }
+                } else {
+                    for code in 0..<100 { preview.add(code,now:now) }
+                    precondition(preview.pops.count == (mode == .calm ? 8 : 42))
+                }
                 preview.draw(preview.bounds)
             }
             preview.showPIN()
             preview.draw(preview.bounds)
             image.unlockFocus()
+            // The graphical release runner checks actual pixel changes for every
+            // scene. Time zero is also the permanent reduced-motion frame.
+            func framePixels(_ world:World,time:Double) -> Data {
+                let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:400,pixelsHigh:240,
+                    bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,
+                    colorSpaceName:.deviceRGB,bytesPerRow:1600,bitsPerPixel:32)!
+                let context = NSGraphicsContext(bitmapImageRep:bitmap)!
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                scenery(world,in:NSRect(x:0,y:0,width:400,height:240),time:time)
+                NSGraphicsContext.restoreGraphicsState()
+                return Data(bytes:bitmap.bitmapData!,count:bitmap.bytesPerRow*bitmap.pixelsHigh)
+            }
+            for world in worlds {
+                let still = framePixels(world,time:0)
+                precondition(still == framePixels(world,time:0),"Non-deterministic static frame: \(world.name)")
+                precondition(still != framePixels(world,time:3.5),"Missing animation: \(world.name)")
+            }
             if CommandLine.arguments.contains("--gallery") {
-                let sheet = NSImage(size:NSSize(width:1200,height:1080))
+                let rows = (worlds.count+2)/3
+                let sheet = NSImage(size:NSSize(width:1200,height:rows*270))
                 sheet.lockFocus()
                 NSColor(hex:0x191734).set()
-                NSRect(x:0,y:0,width:1200,height:1080).fill()
+                NSRect(x:0,y:0,width:1200,height:rows*270).fill()
                 for (i,world) in worlds.enumerated() {
-                    let x = Double(i%3)*400, y = Double(3-i/3)*270
+                    let x = Double(i%3)*400, y = Double(rows-1-i/3)*270
                     scenery(world,in:NSRect(x:x+5,y:y+35,width:390,height:230),time:1.4)
                     label(world.name,x+200,y+17,16)
                 }
@@ -127,7 +152,7 @@ final class App:NSObject, NSApplicationDelegate {
                 try! rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"Worlds.png"))
             }
             precondition(image.tiffRepresentation != nil)
-            print("Home and all 12 scenes rendered")
+            print("Home, all \(worlds.count) scenes and activity boards rendered")
             exit(0)
         }
         home.makeKeyAndOrderFront(nil)
@@ -189,13 +214,15 @@ final class App:NSObject, NSApplicationDelegate {
         canvas.pinHash = settings.pinHash
         canvas.onPINSuccess = { [weak self] in
             guard let self, let stage = self.stage else { return }
-            self.stop("You made \(stage.count) pops!")
+            self.stop(stage.summary)
         }
         sessionStarted = now
         worldChanged = sessionStarted
         lastSpeech = 0
         canvas.motion = settings.motion
-        canvas.lifetime = [2.6,5.0,9.0][settings.length]
+        canvas.lifetime = canvas.isCalm ? max(6,[2.6,5.0,9.0][settings.length]) : [2.6,5.0,9.0][settings.length]
+        canvas.beginActivity(now:sessionStarted)
+        pendingPrompt = canvas.activityPrompt
         canvas.onClick = { [weak self] point, friend in self?.hit(99,point,friend:friend) }
         var options:NSApplication.PresentationOptions = [.hideDock,.hideMenuBar,.disableAppleMenu,
             .disableProcessSwitching,.disableForceQuit,.disableSessionTermination,.disableHideApplication]
@@ -217,23 +244,40 @@ final class App:NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         home.orderOut(nil)
         last = now
-        canvas.add(99,at:NSPoint(x:canvas.bounds.midX,y:canvas.bounds.midY),now:last)
+        if !canvas.isActivity { canvas.add(99,at:NSPoint(x:canvas.bounds.midX,y:canvas.bounds.midY),now:last) }
         timer = Timer.scheduledTimer(withTimeInterval:1/60,repeats:true) { [weak self] _ in self?.tick() }
     }
     func hit(_ code:Int,_ point:NSPoint? = nil,friend:String? = nil) {
         guard let stage, !stage.pinVisible else { return }
         last = now
-        stage.count += 1
-        let item = stage.add(code,at:point,now:last,friend:friend)
-        if settings.celebrate && stage.count % 25 == 0 { stage.celebration = last; stage.celebrationCount = stage.count }
-        if settings.sound && settings.pronounce, let spoken = item.pronunciation, last-lastSpeech > 0.5 {
-            if voice.say(spoken,volume:Float(settings.volume)) { lastSpeech = last }
+        let item:PlayItem
+        var note:Int?
+        if stage.isActivity {
+            guard let response = stage.activityHit(code,point:point,now:last) else { return }
+            if response.count { stage.count += 1 }
+            if stage.activityPrompt != nil { pendingPrompt = nil }
+            item = response.item
+            note = response.note
+        } else {
+            stage.count += 1
+            item = stage.add(code,at:point,now:last,friend:friend)
         }
-        if settings.sound && last-lastAudio>0.035 {
+        if settings.celebrate && stage.count % 25 == 0 { stage.celebration = last; stage.celebrationCount = stage.count }
+        let volume = Float(stage.isCalm ? min(settings.volume,0.25) : settings.volume)
+        if settings.sound && settings.pronounce, let spoken = item.pronunciation {
+            if stage.mode == PlayMode.counting.rawValue { pendingPrompt = spoken }
+            if last-lastSpeech > 0.5, voice.say(spoken,volume:volume) {
+                lastSpeech = last
+                if stage.mode == PlayMode.counting.rawValue { pendingPrompt = nil }
+            }
+        }
+        if settings.sound && last-lastAudio>(stage.isCalm ? 0.15 : 0.035) {
             lastAudio = last
-            sounds.volume = Float(settings.volume)
-            let theme = item.animal == nil ? (SoundTheme(rawValue:settings.soundTheme) ?? .bells) : .animals
-            sounds.play(point == nil ? code : Int.random(in:0..<10),theme:theme,animal:item.animal?.call)
+            sounds.volume = volume
+            let selected = SoundTheme(rawValue:settings.soundTheme) ?? .bells
+            let mode = PlayMode(rawValue:stage.mode) ?? .discovery
+            let theme:SoundTheme = stage.isCalm ? .bells : (item.animal != nil ? .animals : (mode == .musician && selected == .animals ? .piano : selected))
+            sounds.play(note ?? (point == nil ? code : Int.random(in:0..<10)),theme:theme,animal:item.animal?.call)
         }
     }
     func tick() {
@@ -241,7 +285,7 @@ final class App:NSObject, NSApplicationDelegate {
         guard keyboard.active,window.isKeyWindow,NSApp.isActive,!IsSecureEventInputEnabled() else { stop("Play ended because keyboard focus changed."); return }
         let t = now
         if settings.session > 0 && t-sessionStarted >= [0.0,300,600,1200][settings.session] {
-            stop("Play time is up! You made \(stage.count) pops.")
+            stop("Play time is up! "+stage.summary)
             return
         }
         let p = window.mouseLocationOutsideOfEventStream
@@ -253,9 +297,9 @@ final class App:NSObject, NSApplicationDelegate {
         }
         let progress = stage.hold.progress(now:t,inside:stage.corner.contains(p),pressed:NSEvent.pressedMouseButtons & 1 != 0)
         if progress>=1 {
-            if stage.pinHash.isEmpty { stop("You made \(stage.count) pops!"); return }
+            if stage.pinHash.isEmpty { stop(stage.summary); return }
             if lastSpeech > 0 { voice.stop() }
-            if lastAudio > 0 { sounds.stop() }
+            if settings.sound { sounds.stop() }
             stage.showPIN()
         }
         if stage.pinVisible { return }
@@ -266,14 +310,21 @@ final class App:NSObject, NSApplicationDelegate {
             worldChanged = t
             stage.needsDisplay = true
         }
-        if stage.sampleTrail(p,now:t) { stage.needsDisplay = true }
-        if progress != stage.fraction || !stage.pops.isEmpty || (stage.motion && t-lastFrame >= 1.0/30) {
-            stage.needsDisplay = true
-            lastFrame = t
+        let drawFrame = t-lastFrame >= 1.0/30
+        if let prompt = stage.activityTick(now:t,drawFrame:drawFrame) { pendingPrompt = prompt }
+        if settings.sound && settings.pronounce && settings.volume > 0, let prompt = pendingPrompt, t-lastSpeech > 0.5 {
+            if voice.say(prompt,volume:Float(settings.volume)) { lastSpeech = t; pendingPrompt = nil }
         }
-        stage.fraction = progress
+        let hasTrail = stage.sampleTrail(p,now:t)
+        let before = stage.pops.count
         stage.pops.removeAll { t-$0.birth >= stage.lifetime }
-        if settings.demo && t-last>max(4,stage.lifetime) {
+        if progress != stage.fraction || before != stage.pops.count ||
+            (drawFrame && (hasTrail || !stage.pops.isEmpty || stage.motion)) {
+            stage.needsDisplay = true
+        }
+        if drawFrame { lastFrame = t }
+        stage.fraction = progress
+        if settings.demo && !stage.isActivity && t-last>max(stage.isCalm ? 9 : 4,stage.lifetime) {
             stage.add(99,now:t)
             last = t
         }
@@ -283,6 +334,7 @@ final class App:NSObject, NSApplicationDelegate {
         stage = nil
         keyboard.stop()
         settings.playing = false
+        pendingPrompt = nil
         if settings.theme == -2 { settings.reshuffle() }
         if lastSpeech > 0 { voice.stop() }
         timer?.invalidate()
@@ -343,7 +395,7 @@ if CommandLine.arguments.contains("--self-test") {
         precondition(hold.progress(now:4,inside:true,pressed:true)==0)
     }
     precondition(Set(captured.map(\.rawValue)) == [10,11,12,14])
-    precondition(worlds.count == 12 && keyNames[0]=="A")
+    precondition(worlds.count == 18 && keyNames[0]=="A")
     precondition(ReleaseVersion("v1.10.0")! > ReleaseVersion("1.9.9")!)
     precondition(ReleaseVersion("1.2") == nil && ReleaseVersion("1.2.3-beta") == nil)
     precondition(ReleaseVersion("1.2.3") == ReleaseVersion("v1.2.3"))
@@ -382,7 +434,33 @@ if CommandLine.arguments.contains("--self-test") {
     precondition((0..<6).map { playItem(mode:.name,code:99,world:worlds[0],name:"Ana",count:$0).glyph } == ["A","N","A","A","N","A"])
     precondition(playItem(mode:.animals,code:99,world:worlds[0],name:"",count:0,friend:"🐶").animal?.name == "Dog")
     precondition(playItem(mode:.discovery,code:99,world:worlds[0],name:"",count:0,friend:"🌈").glyph == "🌈")
-    print("Hold, event mask, themes, learning modes, random worlds, PIN and update version checks passed")
+    for mode in [PlayMode.findAnimal,.findShape] {
+        for _ in 0..<100 {
+            let round = MatchRound.make(mode:mode)
+            precondition(round.choices.count == 3 && round.choices.filter{$0 == round.target}.count == 1)
+            precondition(round.choices.allSatisfy{!$0.title.isEmpty && !$0.glyph.isEmpty})
+            var game = MatchGame(mode:mode)
+            let wrong = (game.round.answer+1)%3
+            precondition(!game.choose(wrong,now:1) && game.successes == 0)
+            precondition(game.choose(game.round.answer,now:2) && game.successes == 1)
+            precondition(!game.choose(game.round.answer,now:2.1))
+            precondition(!game.advance(now:3.49) && game.advance(now:3.5))
+            precondition(game.successes == 1 && game.solvedAt == nil)
+        }
+    }
+    var balloon = BalloonGame()
+    for i in 0..<6 { precondition(balloon.pop(index:nil,now:1) == i) }
+    precondition(balloon.pop(index:nil,now:1.5) == nil && balloon.pop(index:0,now:1.7) == 0 && balloon.popped == 7)
+    let area = NSRect(x:0,y:0,width:800,height:600)
+    for i in 0..<6 {
+        precondition(BalloonGame.center(i,in:area,time:1,motion:false) == BalloonGame.center(i,in:area,time:9,motion:false))
+        precondition(area.contains(BalloonGame.center(i,in:area,time:100,motion:true)))
+    }
+    for (i,code) in musicianKeyCodes.enumerated() { precondition(musicianNote(for:code) == i) }
+    var counting = CountingGame()
+    for i in 1...20 { precondition(counting.advance() == (i-1)%10+1) }
+    precondition(Set(worlds.map(\.name)).count == worlds.count && worlds.allSatisfy{!$0.friends.isEmpty})
+    print("Hold, event mask, 18 worlds, all learning modes, mini-games, random worlds, PIN and updater checks passed")
     exit(0)
 }
 let application = NSApplication.shared

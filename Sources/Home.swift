@@ -76,7 +76,7 @@ struct Home: View {
     }
     private var worldSelector: some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("Choose your world").font(.system(size:22,weight:.bold,design:.rounded))
+            Text("Choose your world · \(worlds.count)").font(.system(size:22,weight:.bold,design:.rounded))
             TimelineView(.animation(minimumInterval:1/15,paused:!settings.motion || settings.playing)) { context in
                 let index = settings.worldIndex(at:context.date)
                 WorldPreview(index:index,time:settings.motion && !settings.playing ? ProcessInfo.processInfo.systemUptime : 0)
@@ -148,6 +148,9 @@ struct Home: View {
                 Picker("Play mode",selection:$settings.mode) {
                     ForEach(PlayMode.allCases,id:\.rawValue) { mode in Text(mode.title).tag(mode.rawValue) }
                 }
+                if let instructions = PlayMode(rawValue:settings.mode)?.instructions {
+                    Text(instructions).font(.caption2).foregroundStyle(.secondary)
+                }
                 if settings.mode == PlayMode.name.rawValue {
                     TextField("Child’s first name or nickname",text:$settings.childName)
                         .onChange(of:settings.childName) { value in
@@ -157,7 +160,7 @@ struct Home: View {
                 }
                 Picker("Sound theme",selection:$settings.soundTheme) {
                     ForEach(SoundTheme.allCases,id:\.rawValue) { theme in Text(theme.title).tag(theme.rawValue) }
-                }.disabled(!settings.sound || settings.mode == PlayMode.animals.rawValue)
+                }.disabled(!settings.sound || [PlayMode.animals,.calm,.findAnimal].contains(PlayMode(rawValue:settings.mode) ?? .discovery))
                 if settings.mode == PlayMode.animals.rawValue {
                     Text("Animals mode uses matching playful animal calls.").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -177,10 +180,10 @@ struct Home: View {
                     Text("Every 2 min").tag(3); Text("Every 5 min").tag(4)
                 }
                 Toggle("Motion",isOn:$settings.motion)
-                Toggle("Mouse sparkles",isOn:$settings.trail).disabled(!settings.motion)
-                Toggle("Interactive friends",isOn:$settings.friends)
-                Toggle("Celebrations",isOn:$settings.celebrate)
-                Toggle("Idle demo",isOn:$settings.demo)
+                Toggle("Mouse sparkles",isOn:$settings.trail).disabled(!settings.motion || settings.mode == PlayMode.calm.rawValue)
+                Toggle("Interactive friends",isOn:$settings.friends).disabled(PlayMode(rawValue:settings.mode)?.isMiniGame == true || settings.mode == PlayMode.calm.rawValue)
+                Toggle("Celebrations",isOn:$settings.celebrate).disabled(PlayMode(rawValue:settings.mode)?.isMiniGame == true || settings.mode == PlayMode.calm.rawValue)
+                Toggle("Idle demo",isOn:$settings.demo).disabled(PlayMode(rawValue:settings.mode)?.isMiniGame == true)
             }.padding(14).background(panel,in:RoundedRectangle(cornerRadius:16))
             Text("Parent controls").font(.system(size:18,weight:.bold,design:.rounded))
             VStack(alignment:.leading,spacing:9) {
