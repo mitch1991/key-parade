@@ -64,42 +64,91 @@ struct Hold {
     }
 }
 
+final class LearningVoice {
+    private let synth = AVSpeechSynthesizer()
+    func say(_ text:String,volume:Float) -> Bool {
+        guard !synth.isSpeaking, volume > 0 else { return false }
+        let utterance = AVSpeechUtterance(string:text)
+        utterance.voice = AVSpeechSynthesisVoice(language:"en-US")
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.85
+        utterance.volume = volume * 0.65
+        synth.speak(utterance)
+        return true
+    }
+    func stop() { synth.stopSpeaking(at:.immediate) }
+}
+
 final class Chimes {
     private let engine = AVAudioEngine()
     private var players = [AVAudioPlayerNode]()
-    private var notes = [AVAudioPCMBuffer]()
+    private var banks = [[AVAudioPCMBuffer]]()
     private var next = 0
     var volume: Float {
         get { engine.mainMixerNode.outputVolume }
         set { engine.mainMixerNode.outputVolume = newValue }
     }
     init() {
-        let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+        let format = AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
         for _ in 0..<8 {
             let player = AVAudioPlayerNode()
             engine.attach(player)
-            engine.connect(player, to: engine.mainMixerNode, format: format)
+            engine.connect(player,to:engine.mainMixerNode,format:format)
             players.append(player)
         }
-        for step in [0,2,4,7,9,12,14,16,19,21] {
-            let note = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 22050)!
-            note.frameLength = note.frameCapacity
-            let hz = 261.63 * pow(2, Double(step)/12)
-            for i in 0..<Int(note.frameLength) {
-                let t = Double(i)/44100
-                let phase = 2 * Double.pi * hz * t
-                let envelope = min(1,t*200) * exp(-10*t) * min(1,(0.5-t)*50)
-                note.floatChannelData![0][i] = Float(0.085 * envelope * (sin(phase)+0.22*sin(phase*2)))
+        for theme in SoundTheme.allCases {
+            let count = theme == .animals ? animals.count : 10
+            var notes = [AVAudioPCMBuffer]()
+            for index in 0..<count {
+                let duration = theme == .animals ? 0.7 : 0.5
+                let note = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(duration*44100))!
+                note.frameLength = note.frameCapacity
+                let step = [0,2,4,7,9,12,14,16,19,21][index]
+                let hz = 261.63 * pow(2,Double(step)/12)
+                var phase = 0.0
+                for i in 0..<Int(note.frameLength) {
+                    let t = Double(i)/44100
+                    let attack = min(1,t*170), release = min(1,(duration-t)*60)
+                    var sample = 0.0
+                    switch theme {
+                    case .bells:
+                        phase += 2 * .pi * hz/44100
+                        sample = exp(-8*t)*(sin(phase)+0.22*sin(2*phase)+0.1*sin(3.7*phase))
+                    case .piano:
+                        phase += 2 * .pi * hz/44100
+                        sample = exp(-5*t)*(sin(phase)+0.25*exp(-6*t)*sin(2*phase)+0.12*exp(-10*t)*sin(3*phase))
+                    case .xylophone:
+                        phase += 2 * .pi * hz/44100
+                        sample = exp(-14*t)*(sin(phase)+0.28*exp(-11*t)*sin(3.99*phase))
+                    case .animals:
+                        // Original stylized calls; no recorded audio or network dependencies.
+                        let f: Double, envelope: Double
+                        switch index {
+                        case 0: f = 620 - 330*t/duration; envelope = sin(.pi*t/duration) // cat
+                        case 1: f = 140 + 90*exp(-22*(t.truncatingRemainder(dividingBy:0.34))); envelope = exp(-24*(t.truncatingRemainder(dividingBy:0.34))) // dog
+                        case 2: f = 120 + 25*sin(2 * .pi*t/duration); envelope = sin(.pi*t/duration) // cow
+                        case 3: f = 1100 + 490*sin(2 * .pi*7*t); envelope = pow(max(0,sin(2 * .pi*7*t)),2) // bird
+                        case 4: f = 105 + 33*sin(2 * .pi*26*t); envelope = pow(max(0,sin(2 * .pi*4*t)),2) // frog
+                        default: f = 240 - 60*t/duration; envelope = exp(-18*(t.truncatingRemainder(dividingBy:0.24))) // duck
+                        }
+                        phase += 2 * .pi * f/44100
+                        sample = envelope*(sin(phase)+0.35*sin(2*phase)+0.15*sin(3*phase))
+                    }
+                    note.floatChannelData![0][i] = Float(0.075 * attack * release * sample)
+                }
+                notes.append(note)
             }
-            notes.append(note)
+            banks.append(notes)
         }
     }
-    func play(_ key: Int) {
-        if !engine.isRunning { try? engine.start() }
+    func prepare() { if !engine.isRunning { engine.prepare(); try? engine.start() } }
+    func play(_ key:Int,theme:SoundTheme,animal:Int? = nil) {
+        prepare()
         guard engine.isRunning else { return }
+        let notes = banks[theme.rawValue]
+        let index = max(0,animal ?? key) % notes.count
         let player = players[next]
         next = (next+1)%players.count
-        player.scheduleBuffer(notes[key%notes.count], at:nil, options:.interrupts)
+        player.scheduleBuffer(notes[index],at:nil,options:.interrupts)
         if !player.isPlaying { player.play() }
     }
     func stop() { players.forEach { $0.stop() }; engine.stop() }

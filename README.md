@@ -1,8 +1,16 @@
 # Key Parade
 
-Key Parade is a macOS keyboard playground that works offline. Press a key or click to make musical notes, colorful letters and shapes in 12 illustrated worlds. Choose a world, adjust how long the shapes stay visible, or turn off sound, motion or the idle demo. Choose letters, numbers, shapes & friends, or everything; adjust volume and optionally set a 5, 10 or 20 minute play limit. Preferences are saved locally. A play limit returns the Mac to normal typing, so only enable it with an adult nearby.
+Key Parade is a macOS keyboard playground that works offline. Press a key or click to make musical notes, colorful letters and shapes in 12 illustrated worlds. Choose a world, adjust how long the shapes stay visible, or turn off sound, motion or the idle demo. Choose Discovery, Alphabet, Numbers, Shapes & Friends, Animals, Colors, or My Name. Adjust the sound theme, voice and volume, and optionally set a 5, 10 or 20 minute play limit. Preferences are saved locally. A play limit returns the Mac to normal typing, so only enable it with an adult nearby.
 
 ![All twelve Key Parade worlds](Worlds.png)
+
+## What's new in 1.2.0
+
+- Choose from illustrated cards for all 12 worlds, with a live preview of the selected scene. Day / Night switches by local time; Surprise Me previews a random next world and reselects after each session. Optional world rotation changes worlds every 30 seconds, 1, 2 or 5 minutes.
+- Learning activities: Alphabet and Numbers pronounce the displayed character; Animals shows a named animal and plays its matching stylized call; Colors shows the actual color and name; My Name cycles through the letters of the nickname entered by a parent. Speech uses the Mac's available English voice and can be disabled. Audio and play stay offline. The name is saved locally only.
+- Original synthesized bells, piano-like tones, xylophone and animal-like calls. These are playful synthesized sounds, not recordings of real instruments or animals.
+- Mouse sparkles, clickable world friends and a gentle celebration every 25 pops can each be disabled. Motion off freezes animated scenery and disables sparkles.
+- Optional four-digit parent exit PIN: hold HOLD for two seconds, then click the on-screen keypad. The app stores a salted PIN hash locally. The PIN is a convenience barrier, not a secure lock. Focus loss, interception failure, sleep and session limits still stop play. If forgotten, hold the emergency exit on the keypad for ten seconds.
 
 ## Install
 
@@ -10,7 +18,7 @@ Requires macOS 13 or later on Apple silicon or Intel. Download the universal ZIP
 
 Open **Key Parade.app**. Click **Enable Accessibility**, then enable Key Parade in System Settings → Privacy & Security → Accessibility. If missing, add the app with the + button. Return to the app and click **Start**. If macOS still denies access, quit and reopen it.
 
-Hold the primary mouse or trackpad button inside **HOLD** at the upper left of the play display for two uninterrupted seconds. Moving outside or releasing early cancels. Other connected screens are covered during play. Quit from the setup screen with Command-Q.
+Hold the primary mouse or trackpad button inside **HOLD** at the upper left of the play display for two uninterrupted seconds. Moving outside or releasing early cancels. If a parent PIN is enabled, use the mouse keypad to complete the normal exit. Other connected screens are covered during play. Quit from the setup screen with Command-Q.
 
 ## Automatic updates
 

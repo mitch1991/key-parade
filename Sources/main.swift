@@ -4,114 +4,38 @@ import Carbon.HIToolbox
 
 final class Settings: ObservableObject {
     private static let defaults = UserDefaults.standard
-    @Published var theme = max(-1, min(worlds.count - 1, defaults.object(forKey:"theme") as? Int ?? -1)) { didSet { Self.defaults.set(theme, forKey:"theme") } }
+    @Published var theme = max(-2, min(worlds.count - 1, defaults.object(forKey:"theme") as? Int ?? -1)) { didSet { Self.defaults.set(theme, forKey:"theme") } }
     @Published var sound = defaults.object(forKey:"sound") as? Bool ?? true { didSet { Self.defaults.set(sound, forKey:"sound") } }
     @Published var motion = defaults.object(forKey:"motion") as? Bool ?? !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { didSet { Self.defaults.set(motion, forKey:"motion") } }
     @Published var demo = defaults.object(forKey:"demo") as? Bool ?? true { didSet { Self.defaults.set(demo, forKey:"demo") } }
     @Published var length = max(0,min(2,defaults.integer(forKey:"length"))) { didSet { Self.defaults.set(length, forKey:"length") } }
     @Published var volume = max(0,min(1,defaults.object(forKey:"volume") as? Double ?? 0.6)) { didSet { Self.defaults.set(volume, forKey:"volume") } }
-    @Published var mode = max(0,min(3,defaults.integer(forKey:"playMode"))) { didSet { Self.defaults.set(mode, forKey:"playMode") } }
+    @Published var mode = max(0,min(PlayMode.allCases.count-1,defaults.integer(forKey:"playMode"))) { didSet { Self.defaults.set(mode, forKey:"playMode") } }
     @Published var session = max(0,min(3,defaults.integer(forKey:"sessionLimit"))) { didSet { Self.defaults.set(session, forKey:"sessionLimit") } }
     @Published var autoUpdate = defaults.object(forKey:"autoUpdate") as? Bool ?? true { didSet { Self.defaults.set(autoUpdate, forKey:"autoUpdate") } }
+    @Published var soundTheme = max(0,min(SoundTheme.allCases.count-1,defaults.integer(forKey:"soundTheme"))) { didSet { Self.defaults.set(soundTheme,forKey:"soundTheme") } }
+    @Published var pronounce = defaults.object(forKey:"pronounce") as? Bool ?? true { didSet { Self.defaults.set(pronounce,forKey:"pronounce") } }
+    @Published var trail = defaults.object(forKey:"mouseTrail") as? Bool ?? true { didSet { Self.defaults.set(trail,forKey:"mouseTrail") } }
+    @Published var friends = defaults.object(forKey:"interactiveFriends") as? Bool ?? true { didSet { Self.defaults.set(friends,forKey:"interactiveFriends") } }
+    @Published var celebrate = defaults.object(forKey:"celebrate") as? Bool ?? true { didSet { Self.defaults.set(celebrate,forKey:"celebrate") } }
+    @Published var rotation = max(0,min(4,defaults.integer(forKey:"worldRotation"))) { didSet { Self.defaults.set(rotation,forKey:"worldRotation") } }
+    @Published var childName = String((defaults.string(forKey:"childName") ?? "").prefix(32)) { didSet { Self.defaults.set(childName,forKey:"childName") } }
+    @Published var pinHash = defaults.string(forKey:"parentPIN") ?? "" { didSet { Self.defaults.set(pinHash,forKey:"parentPIN") } }
+    @Published var surpriseIndex = Int.random(in:worlds.indices)
+    @Published var playing = false
+    @Published var pinEditor = false
+    var pinDraft = PINEditorDraft()
     @Published var message = ""
     @Published var trusted = AXIsProcessTrusted()
-    var world: World {
-        let hour = Calendar.current.component(.hour,from:Date())
-        return worlds[theme >= 0 ? theme : ((7..<19).contains(hour) ? 0 : 3)]
+    var worldIndex: Int { worldIndex(at:Date()) }
+    func worldIndex(at date: Date) -> Int {
+        if theme == -2 { return surpriseIndex }
+        let hour = Calendar.current.component(.hour,from:date)
+        return theme >= 0 ? theme : ((7..<19).contains(hour) ? 0 : 3)
     }
-}
-
-struct Home: View {
-    @ObservedObject var settings: Settings
-    @ObservedObject var updater: Updater
-    let start: ()->Void
-    let updatePreference: (Bool)->Void
-    var body: some View {
-        VStack(spacing:18) {
-            HStack(spacing:11) {
-                ForEach(0..<5) { i in
-                    Text(["A","★","3","♥","B"][i])
-                        .font(.system(size:37,weight:.black,design:.rounded))
-                        .frame(width:62,height:66)
-                        .background(Color(nsColor:NSColor(hex:candy[i])),in:RoundedRectangle(cornerRadius:18))
-                        .shadow(color:.black.opacity(0.25),radius:0,y:5)
-                        .rotationEffect(.degrees(Double([ -12,6,-5,10,-8 ][i])))
-                        .offset(y:i%2==0 ? 0 : -9)
-                }
-            }.padding(.top,15)
-            Text("Key Parade").font(.system(size:52,weight:.black,design:.rounded))
-            Text("Press any key or click to make music and colorful shapes.").font(.system(size:16,weight:.medium))
-            VStack(spacing:16) {
-                HStack {
-                    Picker("World",selection:$settings.theme) {
-                        Text("Day / Night").tag(-1)
-                        ForEach(worlds.indices,id:\.self) { i in Text(worlds[i].name).tag(i) }
-                    }
-                    Picker("Duration",selection:$settings.length) {
-                        Text("Normal").tag(0)
-                        Text("Longer").tag(1)
-                        Text("Extra long").tag(2)
-                    }
-                }
-                HStack(spacing:24) {
-                    Toggle("Sound",isOn:$settings.sound)
-                    Toggle("Motion",isOn:$settings.motion)
-                    Toggle("Idle demo",isOn:$settings.demo)
-                }.toggleStyle(.switch).controlSize(.small)
-                HStack {
-                    Picker("Play mode",selection:$settings.mode) {
-                        Text("Everything").tag(0)
-                        Text("Letters").tag(1)
-                        Text("Numbers").tag(2)
-                        Text("Shapes & friends").tag(3)
-                    }
-                    Picker("Play limit",selection:$settings.session) {
-                        Text("Unlimited").tag(0)
-                        Text("5 minutes").tag(1)
-                        Text("10 minutes").tag(2)
-                        Text("20 minutes").tag(3)
-                    }
-                }
-                HStack {
-                    Text("Volume")
-                    Slider(value:$settings.volume,in:0...1).disabled(!settings.sound)
-                    Text("\(Int(settings.volume*100))%").monospacedDigit().frame(width:45)
-                }
-            }.padding(20).background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:20))
-            Button(action:start) {
-                Text(settings.trusted ? "▶   Start" : "Enable Accessibility")
-                    .font(.system(size:21,weight:.bold,design:.rounded))
-                    .foregroundStyle(Color(nsColor:NSColor(hex:0x192048)))
-                    .frame(width:270,height:56)
-                    .background(Color(nsColor:NSColor(hex:0xffdc69)),in:Capsule())
-            }.buttonStyle(.plain)
-            Text(settings.session == 0 ? "To stop, hold the mouse on HOLD in the top-left for 2 seconds." : "Play ends at the time limit, or hold HOLD for 2 seconds. Normal typing resumes.")
-                .font(.system(size:14,weight:.semibold)).multilineTextAlignment(.center)
-            Text(settings.message.isEmpty ? (settings.trusted ?
-                 "Keep an adult nearby. macOS may still handle protected shortcuts and power controls." :
-                 "Allow Key Parade in System Settings → Privacy & Security → Accessibility.\nReturn here and click Start. Key presses stay on this Mac.") : settings.message)
-                .font(.system(size:13)).foregroundStyle(.white.opacity(0.8))
-                .multilineTextAlignment(.center).frame(height:42)
-            VStack(spacing:6) {
-                HStack {
-                    Text("v\(updater.version)").foregroundStyle(.secondary)
-                    Toggle("Automatic updates",isOn:$settings.autoUpdate).toggleStyle(.switch).controlSize(.small)
-                        .onChange(of:settings.autoUpdate,perform:updatePreference)
-                    Spacer()
-                    Button("Check now") { updater.check(manual:true) }.disabled(updater.busy || updater.ready)
-                    if updater.ready {
-                        Button("Install & Quit") { NSApp.terminate(nil) }
-                    }
-                    Link("Releases",destination:Updater.releases)
-                }
-                if !updater.status.isEmpty {
-                    Text(updater.status).font(.caption).multilineTextAlignment(.center)
-                }
-            }.font(.caption).frame(minHeight:44)
-        }.padding(26).frame(width:670,height:700)
-        .foregroundStyle(.white).preferredColorScheme(.dark)
-        .background(LinearGradient(colors:[Color(nsColor:NSColor(hex:0x34316e)),Color(nsColor:NSColor(hex:0x121735))],startPoint:.topLeading,endPoint:.bottomTrailing))
-    }
+    var world: World { worlds[worldIndex] }
+    func reshuffle() { surpriseIndex = nextWorldIndex(excluding:surpriseIndex) }
+    var rotationSeconds: Double { [0,30,60,120,300][rotation] }
 }
 
 final class PlayWindow:NSWindow {
@@ -131,6 +55,10 @@ final class App:NSObject, NSApplicationDelegate {
     let updater = Updater()
     var updateTimer: Timer?
     var sessionStarted = 0.0
+    var worldChanged = 0.0
+    var activeWorldIndex = 0
+    var lastSpeech = 0.0
+    lazy var voice = LearningVoice()
     lazy var sounds = Chimes()
     var home:NSWindow!
     var screens = [PlayWindow]()
@@ -152,9 +80,14 @@ final class App:NSObject, NSApplicationDelegate {
         item.submenu?.addItem(.separator())
         item.submenu?.addItem(withTitle:"Quit Key Parade",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         NSApp.mainMenu = menu
-        home = NSWindow(contentRect:NSRect(x:0,y:0,width:670,height:700),
-                        styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
+        home = NSWindow(contentRect:NSRect(x:0,y:0,width:1000,height:760),
+                        styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
         home.title = "Key Parade"
+        home.contentMinSize = NSSize(width:760,height:550)
+        if let available = NSScreen.main?.visibleFrame {
+            home.setContentSize(NSSize(width:max(760,min(1000,available.width-32)),
+                                       height:max(550,min(760,available.height-54))))
+        }
         home.isReleasedWhenClosed = false
         home.contentView = NSHostingView(rootView:Home(settings:settings, updater:updater, start:{ [weak self] in self?.start() }, updatePreference:{ [weak self] enabled in if enabled { self?.checkAutomatically() } else { self?.updater.cancel() } }))
         home.center()
@@ -169,15 +102,15 @@ final class App:NSObject, NSApplicationDelegate {
                 precondition(preview.pops.count == 42)
                 preview.draw(preview.bounds)
             }
-            for mode in 1...3 {
+            for mode in PlayMode.allCases.map(\.rawValue) {
                 preview.mode = mode
                 preview.pops.removeAll()
                 for code in 0..<100 { preview.add(code,now:now) }
-                precondition(preview.pops.allSatisfy { pop in
-                    mode == 1 ? pop.glyph.allSatisfy(\.isLetter) :
-                    mode == 2 ? pop.glyph.allSatisfy(\.isNumber) : preview.world.friends.contains(pop.glyph)
-                })
+                precondition(preview.pops.count == 42)
+                preview.draw(preview.bounds)
             }
+            preview.showPIN()
+            preview.draw(preview.bounds)
             image.unlockFocus()
             if CommandLine.arguments.contains("--gallery") {
                 let sheet = NSImage(size:NSSize(width:1200,height:1080))
@@ -216,6 +149,10 @@ final class App:NSObject, NSApplicationDelegate {
     func start() {
         guard stage == nil, let display = home.screen ?? NSScreen.main else { return }
         settings.trusted = AXIsProcessTrusted()
+        if settings.mode == PlayMode.name.rawValue && nameLetters(settings.childName).isEmpty {
+            settings.message = "Enter a name with at least one letter to start My name mode."
+            return
+        }
         if !settings.trusted {
             NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
@@ -225,20 +162,41 @@ final class App:NSObject, NSApplicationDelegate {
             settings.message = "Secure keyboard entry is active. Close any password prompts and try again."
             return
         }
+        // Build the audio bank before intercepting keys, so the first press
+        // cannot spend time synthesizing buffers inside a play session.
+        if settings.sound {
+            sounds.volume = Float(settings.volume)
+            sounds.prepare()
+            if settings.pronounce { _ = voice }
+        }
         guard keyboard.start() else {
             keyboard.stop()
+            if settings.sound { sounds.stop() }
             settings.message = "macOS denied keyboard access. Check Accessibility and relaunch Key Parade."
             return
         }
         updater.pause()
         let canvas = Stage(frame:NSRect(origin:.zero,size:display.frame.size))
         stage = canvas
-        canvas.world = settings.world
+        settings.playing = true
+        activeWorldIndex = settings.worldIndex
+        canvas.world = worlds[activeWorldIndex]
         canvas.mode = settings.mode
+        canvas.childName = settings.childName
+        canvas.trailEnabled = settings.trail
+        canvas.friendsEnabled = settings.friends
+        canvas.celebrateEnabled = settings.celebrate
+        canvas.pinHash = settings.pinHash
+        canvas.onPINSuccess = { [weak self] in
+            guard let self, let stage = self.stage else { return }
+            self.stop("You made \(stage.count) pops!")
+        }
         sessionStarted = now
+        worldChanged = sessionStarted
+        lastSpeech = 0
         canvas.motion = settings.motion
         canvas.lifetime = [2.6,5.0,9.0][settings.length]
-        canvas.onClick = { [weak self] point in self?.hit(99,point) }
+        canvas.onClick = { [weak self] point, friend in self?.hit(99,point,friend:friend) }
         var options:NSApplication.PresentationOptions = [.hideDock,.hideMenuBar,.disableAppleMenu,
             .disableProcessSwitching,.disableForceQuit,.disableSessionTermination,.disableHideApplication]
         #if compiler(>=6.4)
@@ -262,15 +220,20 @@ final class App:NSObject, NSApplicationDelegate {
         canvas.add(99,at:NSPoint(x:canvas.bounds.midX,y:canvas.bounds.midY),now:last)
         timer = Timer.scheduledTimer(withTimeInterval:1/60,repeats:true) { [weak self] _ in self?.tick() }
     }
-    func hit(_ code:Int,_ point:NSPoint? = nil) {
-        guard let stage else { return }
+    func hit(_ code:Int,_ point:NSPoint? = nil,friend:String? = nil) {
+        guard let stage, !stage.pinVisible else { return }
         last = now
         stage.count += 1
-        stage.add(code,at:point,now:last)
+        let item = stage.add(code,at:point,now:last,friend:friend)
+        if settings.celebrate && stage.count % 25 == 0 { stage.celebration = last; stage.celebrationCount = stage.count }
+        if settings.sound && settings.pronounce, let spoken = item.pronunciation, last-lastSpeech > 0.5 {
+            if voice.say(spoken,volume:Float(settings.volume)) { lastSpeech = last }
+        }
         if settings.sound && last-lastAudio>0.035 {
             lastAudio = last
             sounds.volume = Float(settings.volume)
-            sounds.play(point == nil ? code : Int.random(in:0..<10))
+            let theme = item.animal == nil ? (SoundTheme(rawValue:settings.soundTheme) ?? .bells) : .animals
+            sounds.play(point == nil ? code : Int.random(in:0..<10),theme:theme,animal:item.animal?.call)
         }
     }
     func tick() {
@@ -282,8 +245,28 @@ final class App:NSObject, NSApplicationDelegate {
             return
         }
         let p = window.mouseLocationOutsideOfEventStream
+        if stage.pinVisible {
+            if stage.emergencyExit(now:t,point:p,pressed:NSEvent.pressedMouseButtons & 1 != 0) {
+                stop("Play ended using the emergency exit.")
+            }
+            return
+        }
         let progress = stage.hold.progress(now:t,inside:stage.corner.contains(p),pressed:NSEvent.pressedMouseButtons & 1 != 0)
-        if progress>=1 { stop("You made \(stage.count) pops!"); return }
+        if progress>=1 {
+            if stage.pinHash.isEmpty { stop("You made \(stage.count) pops!"); return }
+            if lastSpeech > 0 { voice.stop() }
+            if lastAudio > 0 { sounds.stop() }
+            stage.showPIN()
+        }
+        if stage.pinVisible { return }
+        if settings.rotationSeconds > 0 && t-worldChanged >= settings.rotationSeconds {
+            activeWorldIndex = nextWorldIndex(excluding:activeWorldIndex)
+            stage.world = worlds[activeWorldIndex]
+            screens.forEach { $0.backgroundColor = NSColor(hex:stage.world.sky) }
+            worldChanged = t
+            stage.needsDisplay = true
+        }
+        if stage.sampleTrail(p,now:t) { stage.needsDisplay = true }
         if progress != stage.fraction || !stage.pops.isEmpty || (stage.motion && t-lastFrame >= 1.0/30) {
             stage.needsDisplay = true
             lastFrame = t
@@ -299,12 +282,15 @@ final class App:NSObject, NSApplicationDelegate {
         guard stage != nil else { return }
         stage = nil
         keyboard.stop()
+        settings.playing = false
+        if settings.theme == -2 { settings.reshuffle() }
+        if lastSpeech > 0 { voice.stop() }
         timer?.invalidate()
         timer = nil
         NSApp.presentationOptions = []
         screens.forEach { $0.orderOut(nil) }
         screens.removeAll()
-        if lastAudio>0 { sounds.stop() }
+        if settings.sound { sounds.stop() }
         settings.message = message
         home.makeKeyAndOrderFront(nil)
         checkAutomatically()
@@ -367,7 +353,36 @@ if CommandLine.arguments.contains("--self-test") {
     ])
     precondition(fixture.archive(after:ReleaseVersion("1.1.0")!) != nil)
     precondition(fixture.archive(after:ReleaseVersion("1.2.0")!) == nil)
-    print("Hold, cancellation, event mask, themes and update version checks passed")
+    let pin = ParentPIN.make("0427")!
+    precondition(ParentPIN.valid("0427") && !ParentPIN.valid("１２３４") && ParentPIN.make("123") == nil)
+    precondition(ParentPIN.matches("0427",stored:pin) && !ParentPIN.matches("0428",stored:pin))
+    precondition(ParentPIN.make("0427") != pin)
+    var entry = PINEntry()
+    for digit in ["0","4","2"] { precondition(!entry.press(digit,stored:pin)) }
+    precondition(entry.press("7",stored:pin) && entry.value.isEmpty)
+    for digit in ["1","1","1","1"] { precondition(!entry.press(digit,stored:pin)) }
+    precondition(entry.failed && entry.value.isEmpty)
+    for start in worlds.indices {
+        for choice in 0..<worlds.count*2 {
+            let next = nextWorldIndex(excluding:start,choice:choice)
+            precondition(worlds.indices.contains(next) && next != start)
+        }
+    }
+    for code in 0..<140 {
+        let letter = playItem(mode:.alphabet,code:code,world:worlds[0],name:"",count:0)
+        precondition(alphabet.contains(letter.glyph) && letter.pronunciation != nil)
+        let number = playItem(mode:.numbers,code:code,world:worlds[0],name:"",count:0)
+        precondition(Int(number.glyph) != nil && number.pronunciation == number.glyph)
+        let animal = playItem(mode:.animals,code:code,world:worlds[0],name:"",count:0)
+        precondition(animal.animal?.glyph == animal.glyph && animal.pronunciation == animal.animal?.name)
+        let color = playItem(mode:.colors,code:code,world:worlds[0],name:"",count:0)
+        precondition(learningColors.contains(where:{ $0.name == color.pronunciation && $0.hex == color.hue }))
+    }
+    precondition(nameLetters("Ana-Maria 123") == ["A","N","A","M","A","R","I","A"])
+    precondition((0..<6).map { playItem(mode:.name,code:99,world:worlds[0],name:"Ana",count:$0).glyph } == ["A","N","A","A","N","A"])
+    precondition(playItem(mode:.animals,code:99,world:worlds[0],name:"",count:0,friend:"🐶").animal?.name == "Dog")
+    precondition(playItem(mode:.discovery,code:99,world:worlds[0],name:"",count:0,friend:"🌈").glyph == "🌈")
+    print("Hold, event mask, themes, learning modes, random worlds, PIN and update version checks passed")
     exit(0)
 }
 let application = NSApplication.shared

@@ -40,48 +40,187 @@ func label(_ text:String, _ x:CGFloat, _ y:CGFloat, _ size:CGFloat, _ color:NSCo
 struct Pop {
     let style = Int.random(in:0..<5)
     let birth:Double, point:NSPoint, glyph:String, hue:Int, tilt:Double, diameter:Double
+    var caption: String? = nil
+    var colorLesson = false
+}
+private struct TrailDot {
+    let point:NSPoint, birth:Double, hue:Int
 }
 final class Stage: NSView {
     var world = worlds[0]
     var motion = true
     var mode = 0
+    var childName = ""
+    var trailEnabled = true
+    var friendsEnabled = true
+    var celebrateEnabled = true
     var lifetime = 2.6
     var pops = [Pop]()
     var hold = Hold()
     var fraction = 0.0
     var count = 0
-    var onClick: (NSPoint)->Void = { _ in }
+    var celebration:Double?
+    var celebrationCount = 0
+    private var trail = [TrailDot]()
+    private var lastTrail:Double = 0
+    private var lastTrailPoint:NSPoint?
+    private var friendReaction:(point:NSPoint,birth:Double)?
+    var pinHash = ""
+    private(set) var pinVisible = false
+    private var pinEntry = PINEntry()
+    private var emergencyHold:Double?
+    private var emergencyFraction = 0.0
+    var onPINSuccess: ()->Void = {}
+    var onClick: (NSPoint,String?)->Void = { _,_ in }
     var corner:NSRect { NSRect(x:20,y:bounds.height-76,width:56,height:56) }
-    func add(_ code:Int, at point:NSPoint? = nil, now:Double) {
-        let d = min(180,min(bounds.height,bounds.width)*0.22) * Double.random(in:0.69...1)
-        let p = point ?? NSPoint(x:Double.random(in:d*0.6...bounds.width-d*0.6),
-                                 y:Double.random(in:d*0.6...bounds.height-d*0.9))
-        let mapped = keyNames[code]
-        let glyph: String
-        switch mode {
-        case 1: glyph = mapped.flatMap { $0.allSatisfy(\.isLetter) ? $0 : nil } ?? String("ABCDEFGHIJKLMNOPQRSTUVWXYZ".randomElement()!)
-        case 2: glyph = mapped.flatMap { $0.allSatisfy(\.isNumber) ? $0 : nil } ?? String(Int.random(in:0...9))
-        case 3: glyph = world.friends.randomElement()!
-        default: glyph = mapped ?? world.friends.randomElement()!
-        }
-        pops.append(Pop(birth:now,point:p,glyph:glyph,hue:candy.randomElement()!,
-                        tilt:Double.random(in:-0.3...0.3),diameter:d))
+    private var playMode:PlayMode { PlayMode(rawValue:mode) ?? .discovery }
+
+    @discardableResult
+    func add(_ code:Int, at point:NSPoint? = nil, now:Double, friend:String? = nil) -> PlayItem {
+        let d = min(180,max(2,min(bounds.height,bounds.width)*0.22)) * Double.random(in:0.69...1)
+        let p = point ?? NSPoint(x:Double.random(in:d*0.6...max(d*0.6,bounds.width-d*0.6)),
+                                 y:Double.random(in:d*0.6...max(d*0.6,bounds.height-d*0.9)))
+        let item = playItem(mode:playMode,code:code,world:world,name:childName,count:max(0,count-1),friend:friend)
+        let caption: String? = playMode == .colors || playMode == .animals ? item.pronunciation : nil
+        pops.append(Pop(birth:now,point:p,glyph:item.glyph,hue:item.hue ?? candy.randomElement()!,
+                        tilt:Double.random(in:-0.3...0.3),diameter:d,caption:caption,colorLesson:playMode == .colors))
         if pops.count > 42 { pops.removeFirst() }
         needsDisplay = true
+        return item
     }
-    override func mouseDown(with event:NSEvent) {
-        let p = convert(event.locationInWindow,from:nil)
-        if corner.contains(p) { hold.start = ProcessInfo.processInfo.systemUptime }
-        else { onClick(p) }
+
+    // Fixed, independently hit-tested world characters. In learning modes their
+    // click still generates the current lesson rather than changing the mode.
+    private func friends(at time:Double) -> [(glyph:String,point:NSPoint,size:CGFloat)] {
+        guard friendsEnabled, bounds.width > 190, bounds.height > 150 else { return [] }
+        let icons = playMode == .animals ? animals.map(\.glyph) : world.friends
+        let size = min(76,max(35,min(bounds.width,bounds.height)*0.095))
+        let xs = [0.16,0.50,0.84]
+        return xs.enumerated().map { i,x in
+            let y = max(75,bounds.height*0.19) + (motion ? 9*sin(time*1.7+Double(i)*1.8) : 0)
+            return (icons[i % icons.count],NSPoint(x:bounds.width*x,y:y),size)
+        }
     }
-    override func mouseUp(with event:NSEvent) { hold.start = nil }
+    func sampleTrail(_ point:NSPoint,now:Double) -> Bool {
+        let before = trail.count
+        trail.removeAll { now-$0.birth > 0.65 }
+        guard motion, trailEnabled, bounds.contains(point), !corner.contains(point) else {
+            return before != trail.count
+        }
+        let moved = lastTrailPoint.map { hypot(point.x-$0.x,point.y-$0.y) >= 6 } ?? true
+        if moved && now-lastTrail >= 0.035 {
+            trail.append(TrailDot(point:point,birth:now,hue:candy.randomElement()!))
+            if trail.count > 32 { trail.removeFirst() }
+            lastTrailPoint = point; lastTrail = now
+        }
+        return !trail.isEmpty || before != trail.count
+    }
+
+    func showPIN() {
+        hold.start = nil; fraction = 0
+        pinEntry = PINEntry()
+        emergencyHold = nil; emergencyFraction = 0
+        pinVisible = true
+        needsDisplay = true
+    }
+    private func pinButtons() -> [(String,NSRect)] {
+        let side = min(66,max(25,(bounds.height-130)/5))
+        let gap = side*0.12
+        let total = side*3+gap*2
+        let left = bounds.midX-total/2
+        let top = bounds.midY+side*1.35
+        let keys = ["1","2","3","4","5","6","7","8","9","Cancel","0","⌫"]
+        return keys.enumerated().map { i,key in
+            let x = left+Double(i%3)*(side+gap)
+            let y = top-Double(i/3)*(side+gap)
+            return (key,NSRect(x:x,y:y,width:side,height:side))
+        }
+    }
+    private var emergencyRect:NSRect {
+        let bottom = pinButtons().last?.1.minY ?? bounds.midY
+        return NSRect(x:bounds.midX-125,y:bottom-47,width:250,height:36)
+    }
+    func emergencyExit(now:Double,point:NSPoint,pressed:Bool) -> Bool {
+        let previous = emergencyFraction
+        if pressed && emergencyRect.contains(point), let start = emergencyHold {
+            emergencyFraction = min(1,(now-start)/10)
+        } else { emergencyHold = nil; emergencyFraction = 0 }
+        if previous != emergencyFraction { needsDisplay = true }
+        return emergencyFraction >= 1
+    }
+    private func pinClick(_ point:NSPoint) {
+        if emergencyRect.contains(point) {
+            emergencyHold = ProcessInfo.processInfo.systemUptime
+            return
+        }
+        guard let key = pinButtons().first(where:{$0.1.contains(point)})?.0 else { return }
+        switch key {
+        case "Cancel": pinVisible = false; pinEntry = PINEntry(); emergencyHold = nil; emergencyFraction = 0
+        case "⌫": if !pinEntry.value.isEmpty { pinEntry.value.removeLast() }; pinEntry.failed = false
+        default: if pinEntry.press(key,stored:pinHash) { onPINSuccess(); return }
+        }
+        needsDisplay = true
+    }
+    private func click(_ p:NSPoint, primary:Bool) {
+        if pinVisible { if primary { pinClick(p) }; return }
+        if corner.contains(p) {
+            if primary { hold.start = ProcessInfo.processInfo.systemUptime }
+            return
+        }
+        let friend = friends(at:ProcessInfo.processInfo.systemUptime).first {
+            hypot($0.point.x-p.x,$0.point.y-p.y) <= $0.size*0.65
+        }
+        if let friend { friendReaction = (friend.point,ProcessInfo.processInfo.systemUptime) }
+        onClick(friend?.point ?? p,friend?.glyph)
+    }
+    override func mouseDown(with event:NSEvent) { click(convert(event.locationInWindow,from:nil),primary:true) }
+    override func mouseUp(with event:NSEvent) { hold.start = nil; emergencyHold = nil }
     override func mouseDragged(with event:NSEvent) {
-        if !corner.contains(convert(event.locationInWindow,from:nil)) { hold.start = nil }
+        let point = convert(event.locationInWindow,from:nil)
+        if !corner.contains(point) { hold.start = nil }
+        if !emergencyRect.contains(point) { emergencyHold = nil }
     }
-    override func rightMouseDown(with event:NSEvent) { onClick(convert(event.locationInWindow,from:nil)) }
+    override func rightMouseDown(with event:NSEvent) { click(convert(event.locationInWindow,from:nil),primary:false) }
+    private func drawPIN() {
+        NSColor.black.withAlphaComponent(0.76).set(); bounds.fill()
+        let buttons = pinButtons()
+        guard let top = buttons.first?.1.maxY, let bottom = buttons.last?.1.minY else { return }
+        let panel = NSRect(x:bounds.midX-180,y:bottom-60,width:360,height:top-bottom+158)
+        NSColor(hex:0x252b53).set(); NSBezierPath(roundedRect:panel,xRadius:23,yRadius:23).fill()
+        label("Parent exit",bounds.midX,top+71,26)
+        label(pinEntry.failed ? "Incorrect PIN. Try again." : String(repeating:"● ",count:pinEntry.value.count)+String(repeating:"○ ",count:4-pinEntry.value.count),
+              bounds.midX,top+32,pinEntry.failed ? 15 : 22,pinEntry.failed ? NSColor(hex:0xff91a8) : .white)
+        for (key,rect) in buttons {
+            NSColor(hex:key == "Cancel" ? 0x555e86 : 0x434d86).set()
+            NSBezierPath(roundedRect:rect,xRadius:12,yRadius:12).fill()
+            label(key,rect.midX,rect.midY,key == "Cancel" ? min(12,rect.width*0.22) : min(28,rect.width*0.43))
+        }
+        let emergency = emergencyRect
+        NSColor(hex:0x373e61).set(); NSBezierPath(roundedRect:emergency,xRadius:10,yRadius:10).fill()
+        if emergencyFraction > 0 {
+            let progress = NSRect(x:emergency.minX,y:emergency.minY,width:emergency.width*emergencyFraction,height:emergency.height)
+            NSColor(hex:0x766643).set(); NSBezierPath(roundedRect:progress,xRadius:10,yRadius:10).fill()
+        }
+        label("Forgot PIN? Hold 10 sec to exit",emergency.midX,emergency.midY,12)
+    }
     override func draw(_ dirtyRect:NSRect) {
         let now = ProcessInfo.processInfo.systemUptime
         scenery(world,in:bounds,time:motion ? now : 0)
+        for friend in friends(at:now) {
+            let reacted = friendReaction.map { abs($0.point.x-friend.point.x) < 1 && now-$0.birth < 0.55 } ?? false
+            let bounce = reacted && motion ? 12*sin(max(0,1-(now-(friendReaction?.birth ?? now))/0.55)*Double.pi) : 0
+            NSColor.white.withAlphaComponent(reacted ? 0.75 : 0.27).set()
+            NSBezierPath(ovalIn:NSRect(x:friend.point.x-friend.size*0.62,y:friend.point.y-friend.size*0.62+bounce,width:friend.size*1.24,height:friend.size*1.24)).fill()
+            label(friend.glyph,friend.point.x,friend.point.y+bounce,friend.size)
+        }
+        for dot in trail {
+            let fade = max(0,1-(now-dot.birth)/0.65)
+            let radius = 8*fade
+            if radius > 0 {
+                NSColor(hex:dot.hue).withAlphaComponent(fade*0.9).set()
+                ovalSpark(dot.point.x,dot.point.y,radius,NSGraphicsContext.current!.cgContext)
+            }
+        }
         for pop in pops {
             let t = max(0,min(1,(now-pop.birth)/lifetime))
             let scale = motion ? min(1,t*17)+0.13*sin(min(1,t*6)*Double.pi) : 1
@@ -125,7 +264,15 @@ final class Stage: NSView {
             color.set(); tile.fill()
             NSGradient(starting:.white.withAlphaComponent(0.38),ending:.black.withAlphaComponent(0.08))!.draw(in:tile,angle:-90)
             NSColor.white.withAlphaComponent(0.8).set(); tile.lineWidth=d*0.045; tile.stroke()
-            label(pop.glyph,0,0,d*(pop.style >= 2 ? 0.51 : 0.63))
+            if pop.colorLesson,let caption = pop.caption {
+                // Solid swatch with a readable color name rather than a random hue.
+                NSColor(hex:pop.hue).set(); tile.fill()
+                NSColor.white.setStroke(); tile.stroke()
+                label(caption,0,0,d*0.22,[0xffd747,0xf78630,0xf66ba8].contains(pop.hue) ? NSColor(hex:0x252038) : .white)
+            } else {
+                label(pop.glyph,0,pop.caption == nil ? 0 : d*0.09,d*(pop.style >= 2 ? 0.51 : 0.63))
+                if let caption = pop.caption { label(caption,0,-d*0.29,d*0.17) }
+            }
             NSGraphicsContext.restoreGraphicsState()
         }
         NSColor(hex:0x192048).withAlphaComponent(0.86).set()
@@ -138,6 +285,14 @@ final class Stage: NSView {
         NSColor.white.set(); ring.lineWidth=4
         if fraction>0 { ring.stroke() }
         label("✦  \(count)",bounds.midX,32,18)
+        if celebrateEnabled, let celebration, now-celebration < 2.1 {
+            let rect = NSRect(x:bounds.midX-130,y:bounds.height*0.75,width:260,height:70)
+            NSColor(hex:0x252b53).withAlphaComponent(0.93).set()
+            NSBezierPath(roundedRect:rect,xRadius:28,yRadius:28).fill()
+            label("★  \(celebrationCount) pops!  ★",rect.midX,rect.midY+10,25,NSColor(hex:0xffdc69))
+            label("Wonderful!",rect.midX,rect.midY-17,16)
+        }
+        if pinVisible { drawPIN() }
     }
 }
 
