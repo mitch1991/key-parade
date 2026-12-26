@@ -145,6 +145,9 @@ struct Home: View {
         VStack(alignment:.leading,spacing:15) {
             Text("Play & learn").font(.system(size:22,weight:.bold,design:.rounded))
             VStack(alignment:.leading,spacing:11) {
+                Picker("Learning language",selection:$settings.language) {
+                    ForEach(LearningLanguage.allCases,id:\.rawValue) { language in Text(language.title).tag(language) }
+                }
                 Picker("Play mode",selection:$settings.mode) {
                     ForEach(PlayMode.allCases,id:\.rawValue) { mode in Text(mode.title).tag(mode.rawValue) }
                 }
@@ -152,11 +155,8 @@ struct Home: View {
                     Text(instructions).font(.caption2).foregroundStyle(.secondary)
                 }
                 if settings.mode == PlayMode.name.rawValue {
-                    TextField("Child’s first name or nickname",text:$settings.childName)
-                        .onChange(of:settings.childName) { value in
-                            if value.count>32 { settings.childName = String(value.prefix(32)) }
-                        }
-                    Text("Letters are shown in name order. Saved only on this Mac.").font(.caption2).foregroundStyle(.secondary)
+                    TextField("Child’s first name or nickname",text:Binding(get:{settings.currentName},set:{settings.currentName = $0}))
+                    Text(settings.language == .arabic ? "Enter the name in Arabic. Letters follow name order; saved only on this Mac." : "Letters are shown in name order. Saved only on this Mac.").font(.caption2).foregroundStyle(.secondary)
                 }
                 Picker("Sound theme",selection:$settings.soundTheme) {
                     ForEach(SoundTheme.allCases,id:\.rawValue) { theme in Text(theme.title).tag(theme.rawValue) }
@@ -171,6 +171,13 @@ struct Home: View {
                     Text("\(Int(settings.volume*100))%").monospacedDigit().frame(width:36)
                 }
                 Toggle("Voice in learning modes",isOn:$settings.pronounce).disabled(!settings.sound)
+                if settings.pronounce && settings.sound {
+                    if settings.language.isSerbian {
+                        Toggle("Use Croatian voice if needed",isOn:$settings.croatianFallback)
+                    }
+                    Text(LearningVoice.status(settings.language,allowCroatian:settings.croatianFallback))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
                 Divider()
                 Picker("Shape duration",selection:$settings.length) {
                     Text("Normal").tag(0); Text("Longer").tag(1); Text("Extra long").tag(2)

@@ -4,6 +4,14 @@ Key Parade is a macOS keyboard playground that works offline. Press a key or cli
 
 ![Original twelve Key Parade worlds](Worlds.png)
 
+## What's new in 1.4.0
+
+- Choose English, Serbian (Latin), Serbian (Cyrillic), or Arabic under Learning language. Letters, numbers, animal and color names, match prompts, counting and child-facing game messages use the selected language; parent setup and safety controls remain in English.
+- Serbian includes all 30 alphabet letters, including LJ, NJ and DŽ as single letters. Arabic includes all 28 letters and Arabic-Indic numerals. Learning modes map physical keys to the selected alphabet (the Serbian learning layout additionally maps Q/W/X positions to digraphs). No system keyboard layout changes are required.
+- My Name remembers separate nicknames locally; enter Arabic names in Arabic script. Existing English names are preserved.
+- Spoken lessons use matching installed macOS voices offline. If a Serbian voice is unavailable, an explicitly labeled optional Croatian voice reads Serbian vocabulary in Latin script; this is approximate pronunciation, not native Serbian speech. Disable the fallback if preferred. If no suitable voice exists, visual lessons and sound effects remain available. Install supported voices in macOS settings and relaunch to refresh the voice list.
+- The automatic updater and keyboard safety mechanisms are unchanged.
+
 ## What's new in 1.3.0
 
 - Six illustrated worlds: Farm, Construction, Candyland, Train Town, Beach and Christmas Village. The original worlds also have new moving characters, vehicles, clouds, swaying plants, fish, rockets, and other scene-specific ambient details. The same renderer runs in home previews and play; turning Motion off freezes all world animation.
@@ -40,7 +48,7 @@ Automatic checks are enabled by default; turn off **Automatic updates** to cance
 
 Save open work and check the mouse works. With an adult present, try Command-Space, Command-Tab, Command-Q, Command-Option-Escape, Escape, the function row and any custom shortcuts. Check that play stays active and nothing else opens. Confirm the hold gesture restores normal typing. Repeat after macOS updates or changing keyboard utilities.
 
-The app uses macOS kiosk presentation options and a filtering Quartz session event tap while playing. It discards ordinary keyboard events and media-key messages after using key codes for visuals and notes. It uses US physical key positions. No typing history is collected; play works without a network service, login item or system settings changes beyond granting Accessibility access.
+The app uses macOS kiosk presentation options and a filtering Quartz session event tap while playing. It discards ordinary keyboard events and media-key messages after using key codes for visuals and notes. It uses physical key positions with an alphabet-specific learning map. No typing history is collected; play works without a network service, login item or system settings changes beyond granting Accessibility access.
 
 macOS may still process protected shortcuts, hardware controls, Touch ID, power, trackpad gestures or events handled earlier by other software. This is a supervised toy. If focus, event interception or display availability is lost, play can stop automatically and normal input can resume. If the mouse disconnects, reconnect it. If the app hangs, macOS can disable the event tap. Ending the process also removes the tap.
 

@@ -66,10 +66,31 @@ struct Hold {
 
 final class LearningVoice {
     private let synth = AVSpeechSynthesizer()
+    private static let voices = AVSpeechSynthesisVoice.speechVoices()
+    private var language: LearningLanguage = .english
+    private var selectedVoice: AVSpeechSynthesisVoice?
+    private var usesCroatianFallback = false
+    private static func select(_ language: LearningLanguage, allowCroatian: Bool) -> (AVSpeechSynthesisVoice?, Bool) {
+        let matches = voices.filter { $0.language.lowercased().split(separator:"-").first.map(String.init) == language.voicePrefix }
+        let preferred = language == .english ? "en-US" : (language == .arabic ? "ar-001" : language.rawValue)
+        if let voice = matches.first(where:{ $0.language.lowercased() == preferred.lowercased() }) ?? matches.first { return (voice,false) }
+        if language.isSerbian && allowCroatian, let voice = voices.first(where:{ $0.language.lowercased().hasPrefix("hr-") }) { return (voice,true) }
+        return (nil,false)
+    }
+    static func status(_ language: LearningLanguage, allowCroatian: Bool) -> String {
+        let (voice,fallback) = select(language,allowCroatian:allowCroatian)
+        guard let voice else { return "No matching macOS voice installed. Visual learning still works." }
+        return fallback ? "No Serbian voice installed. Croatian pronunciation fallback: \(voice.name)." : "macOS voice: \(voice.name)"
+    }
+    func configure(language: LearningLanguage, allowCroatian: Bool) {
+        self.language = language
+        (selectedVoice,usesCroatianFallback) = Self.select(language,allowCroatian:allowCroatian)
+    }
+    var available: Bool { selectedVoice != nil }
     func say(_ text:String,volume:Float) -> Bool {
-        guard !synth.isSpeaking, volume > 0 else { return false }
-        let utterance = AVSpeechUtterance(string:text)
-        utterance.voice = AVSpeechSynthesisVoice(language:"en-US")
+        guard !synth.isSpeaking, volume > 0, let selectedVoice else { return false }
+        let utterance = AVSpeechUtterance(string:language.speechText(text,usesCroatianFallback:usesCroatianFallback))
+        utterance.voice = selectedVoice
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.85
         utterance.volume = volume * 0.65
         synth.speak(utterance)

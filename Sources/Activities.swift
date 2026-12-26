@@ -16,33 +16,35 @@ struct MatchChoice: Equatable {
 struct MatchRound {
     let choices: [MatchChoice]
     let answer: Int
+    var language: LearningLanguage = .english
     var target: MatchChoice { choices[answer] }
-    var prompt: String { "Find the \(target.title.lowercased())" }
-    static func make(mode: PlayMode) -> MatchRound {
+    var prompt: String { language.matchPrompt(target.title) }
+    static func make(mode: PlayMode, language: LearningLanguage = .english) -> MatchRound {
         if mode == .findAnimal {
-            let choices = animals.shuffled().prefix(3).map { MatchChoice(title:$0.name,glyph:$0.glyph,hue:nil,animalCall:$0.call) }
-            return MatchRound(choices:choices,answer:Int.random(in:choices.indices))
+            let choices = animals.shuffled().prefix(3).map { MatchChoice(title:language.animalName($0),glyph:$0.glyph,hue:nil,animalCall:$0.call) }
+            return MatchRound(choices:choices,answer:Int.random(in:choices.indices),language:language)
         }
         let color = learningColors.randomElement()!
         let shape = LessonShape.allCases.randomElement()!
         let differentColor = learningColors.filter { $0.hex != color.hex }.randomElement()!
         let differentShape = LessonShape.allCases.filter{$0 != shape}.randomElement()!
         func choice(_ c:LearningColor,_ s:LessonShape)->MatchChoice {
-            MatchChoice(title:"\(c.name) \(s.rawValue.lowercased())",glyph:s.glyph,hue:c.hex,animalCall:nil)
+            MatchChoice(title:language.shapeName(c,s),glyph:s.glyph,hue:c.hex,animalCall:nil)
         }
         let target = choice(color,shape)
         let choices = [target,choice(differentColor,shape),choice(color,differentShape)].shuffled()
-        return MatchRound(choices:choices,answer:choices.firstIndex(of:target)!)
+        return MatchRound(choices:choices,answer:choices.firstIndex(of:target)!,language:language)
     }
 }
 
 struct MatchGame {
     let mode: PlayMode
+    let language: LearningLanguage
     private(set) var round: MatchRound
     private(set) var selected: Int?
     private(set) var solvedAt: Double?
     private(set) var successes = 0
-    init(mode:PlayMode) { self.mode = mode; round = MatchRound.make(mode:mode) }
+    init(mode:PlayMode,language:LearningLanguage = .english) { self.mode = mode; self.language = language; round = MatchRound.make(mode:mode,language:language) }
     mutating func choose(_ index:Int,now:Double) -> Bool {
         guard round.choices.indices.contains(index), solvedAt == nil else { return false }
         selected = index
@@ -53,8 +55,8 @@ struct MatchGame {
     mutating func advance(now:Double) -> Bool {
         guard let solvedAt, now-solvedAt >= 1.5 else { return false }
         let previous = round.target
-        var candidate = MatchRound.make(mode:mode)
-        for _ in 0..<6 where candidate.target == previous { candidate = MatchRound.make(mode:mode) }
+        var candidate = MatchRound.make(mode:mode,language:language)
+        for _ in 0..<6 where candidate.target == previous { candidate = MatchRound.make(mode:mode,language:language) }
         round = candidate; selected = nil; self.solvedAt = nil
         return true
     }
@@ -103,6 +105,7 @@ struct ActivityResponse {
 final class ActivityBoard {
     let mode: PlayMode
     let started: Double
+    let language: LearningLanguage
     private var match: MatchGame?
     private var balloons = BalloonGame()
     private var counting = CountingGame()
@@ -110,13 +113,16 @@ final class ActivityBoard {
     private var noteAt:Double = 0
     private var expiredBalloons = false
     private var countGlyph: String
-    init(mode:PlayMode,now:Double,world:World) {
-        self.mode = mode; started = now
+    init(mode:PlayMode,now:Double,world:World,language:LearningLanguage = .english) {
+        self.mode = mode; started = now; self.language = language
         countGlyph = world.friends.first ?? "★"
-        if mode == .findAnimal || mode == .findShape { match = MatchGame(mode:mode) }
+        if mode == .findAnimal || mode == .findShape { match = MatchGame(mode:mode,language:language) }
     }
     var prompt: String? { match?.round.prompt }
-    var progressLabel: String { match != nil ? "★  \(match!.successes) found" : (mode == .counting ? "★  \(counting.number) / 10" : "") }
+    var progressLabel: String {
+        if let match { return language.translated("★  \(match.successes) found","★  \(match.successes) pronađeno","★  \(language.numberGlyph(match.successes))") }
+        return mode == .counting ? "★  \(language.numberGlyph(counting.number)) / \(language.numberGlyph(10))" : ""
+    }
     func update(now:Double) -> Bool {
         if var game = match, game.advance(now:now) { match = game; return true }
         return false
@@ -162,7 +168,7 @@ final class ActivityBoard {
             return ActivityResponse(item:PlayItem(glyph:"✦",hue:candy[popped%candy.count]),position:BalloonGame.center(popped,in:bounds,time:time,motion:motion),note:popped)
         case .counting:
             let n = counting.advance()
-            return ActivityResponse(item:PlayItem(glyph:String(n),pronunciation:String(n),hue:candy[(n-1)%candy.count]),position:NSPoint(x:bounds.midX,y:bounds.height*0.78),note:(n-1)%10)
+            return ActivityResponse(item:PlayItem(glyph:language.numberGlyph(n),pronunciation:language.numberSpeech(n),hue:candy[(n-1)%candy.count]),position:NSPoint(x:bounds.midX,y:bounds.height*0.78),note:(n-1)%10)
         default:return nil
         }
     }
@@ -184,15 +190,15 @@ final class ActivityBoard {
         let width = min(570,bounds.width*0.7)
         let rect = NSRect(x:bounds.midX-width/2,y:bounds.height*0.82,width:width,height:min(83,bounds.height*0.14))
         plate(rect)
-        label(text,rect.midX,rect.midY+rect.height*0.17,min(31,width*0.051))
-        label(subtitle,rect.midX,rect.midY-rect.height*0.21,min(15,width*0.03),NSColor(hex:0xffdc69))
+        label(text,rect.midX,rect.midY+rect.height*0.17,min(31,width*0.051),maxWidth:width-24)
+        label(subtitle,rect.midX,rect.midY-rect.height*0.21,min(15,width*0.03),NSColor(hex:0xffdc69),maxWidth:width-24)
     }
     func draw(in bounds:NSRect,now:Double,motion:Bool) {
         if let game = match {
             NSColor.black.withAlphaComponent(0.22).set(); bounds.fill()
             let target = game.round.target
-            let text = game.solvedAt != nil ? "Wonderful!" : game.round.prompt
-            let detail = game.solvedAt != nil ? "You found the \(target.title.lowercased())!" : (game.selected != nil ? "Try another one!" : "Click a card or press 1, 2 or 3")
+            let text = game.solvedAt != nil ? language.translated("Wonderful!","Bravo!","رائع!") : game.round.prompt
+            let detail = game.solvedAt != nil ? language.translated("You found the \(target.title.lowercased())!","Tačno!","أحسنت!") : (game.selected != nil ? language.translated("Try another one!","Pokušaj ponovo!","جرب مرة أخرى!") : language.translated("Click a card or press 1, 2 or 3","Klikni na karticu ili pritisni 1, 2 ili 3","اختر بطاقة أو اضغط ١ أو ٢ أو ٣"))
             headline(text,subtitle:detail,bounds:bounds)
             // Keep a visible sample for pre-readers even if voice is disabled.
             let hintSize = min(62,bounds.height*0.094)
@@ -208,23 +214,23 @@ final class ActivityBoard {
                 let border = NSBezierPath(roundedRect:card,xRadius:22,yRadius:22)
                 border.lineWidth = correct || tried ? 5 : 2; border.stroke()
                 label(option.glyph,card.midX,card.midY+card.height*0.05,min(card.width*0.56,card.height*0.61),option.hue.map{NSColor(hex:$0)} ?? .black)
-                label(option.title,card.midX,card.minY+card.height*0.17,min(20,card.width*0.095),NSColor(hex:0x252b53))
+                label(option.title,card.midX,card.minY+card.height*0.17,min(20,card.width*0.095),NSColor(hex:0x252b53),maxWidth:card.width-16)
                 plate(NSRect(x:card.minX+9,y:card.maxY-31,width:25,height:23),fill:0x252b53,alpha:1,radius:7)
-                label(String(i+1),card.minX+21.5,card.maxY-19.5,13)
+                label(language.numberGlyph(i+1),card.minX+21.5,card.maxY-19.5,13)
                 if correct { label("✓",card.maxX-23,card.maxY-22,24,NSColor(hex:0x198c55)) }
             }
         } else if mode == .musician {
-            headline("Little musician",subtitle:"Tap a piano key or play your keyboard",bounds:bounds)
+            headline(language.translated("Little musician","Mali muzičar","الموسيقار الصغير"),subtitle:language.translated("Tap a piano key or play your keyboard","Dodirni dirku ili pritisni taster","المس مفتاح البيانو أو اضغط على لوحة المفاتيح"),bounds:bounds)
             let keys = pianoKeys(bounds)
             for (i,rect) in keys.enumerated() {
                 let active = note==i && now-noteAt < 0.35
                 plate(rect,fill:active ? candy[i%candy.count] : 0xfffbef,alpha:0.98,radius:13)
                 plate(NSRect(x:rect.minX+4,y:rect.minY+4,width:rect.width-8,height:rect.height*0.18),fill:candy[i%candy.count],alpha:0.97,radius:9)
-                label(musicianNotes[i],rect.midX,rect.midY,min(30,rect.width*0.45),NSColor(hex:0x242947))
-                label(musicianKeyNames[i],rect.midX,rect.minY+rect.height*0.095,min(17,rect.width*0.27))
+                label(language == .arabic ? ["دو","ري","مي","صول","لا"][i%5] : musicianNotes[i],rect.midX,rect.midY,min(30,rect.width*0.45),NSColor(hex:0x242947))
+                label(language.keyboardLetter(musicianKeyCodes[i]) ?? musicianKeyNames[i],rect.midX,rect.minY+rect.height*0.095,min(17,rect.width*0.27))
             }
         } else if mode == .balloons {
-            headline("Balloon pop",subtitle:"Click a balloon or press any key",bounds:bounds)
+            headline(language.translated("Balloon pop","Pucanje balona","فرقعة البالونات"),subtitle:language.translated("Click a balloon or press any key","Klikni na balon ili pritisni taster","اضغط على بالون أو أي مفتاح"),bounds:bounds)
             let size = balloonSize(bounds), ctx = NSGraphicsContext.current!.cgContext
             for i in 0..<6 where balloons.visible(i,now:now) {
                 let p = BalloonGame.center(i,in:bounds,time:now-started,motion:motion)
@@ -239,7 +245,7 @@ final class ActivityBoard {
                 let knot = NSBezierPath(); knot.move(to:NSPoint(x:p.x,y:rect.minY+3)); knot.line(to:NSPoint(x:p.x-8,y:rect.minY-11)); knot.line(to:NSPoint(x:p.x+8,y:rect.minY-11)); knot.close(); knot.fill()
             }
         } else if mode == .counting {
-            headline(counting.number == 0 ? "Let's count" : String(counting.number),subtitle:"Press a key or click to add a friend",bounds:bounds)
+            headline(counting.number == 0 ? language.translated("Let's count","Hajde da brojimo","هيا نعد") : language.numberGlyph(counting.number),subtitle:language.translated("Press a key or click to add a friend","Pritisni taster ili klikni za još jednog druga","اضغط على مفتاح أو انقر لإضافة صديق"),bounds:bounds)
             let size = min(86,min(bounds.width*0.11,bounds.height*0.13)), gap = size*1.2
             for i in 0..<10 {
                 let x = bounds.midX+Double(i%5-2)*gap, y = bounds.height*0.56-Double(i/5)*gap
@@ -247,7 +253,7 @@ final class ActivityBoard {
                 plate(NSRect(x:x-size/2,y:y-size/2,width:size,height:size),fill:filled ? 0xfffbef : 0x252b53,alpha:filled ? 0.93 : 0.63,radius:size*0.24)
                 label(filled ? countGlyph : "·",x,y,size*0.65,filled ? .black : NSColor.white.withAlphaComponent(0.3))
             }
-            if counting.number == 10 { label("Ten! Great job!",bounds.midX,bounds.height*0.23,26,NSColor(hex:0xffdc69)) }
+            if counting.number == 10 { label(language.translated("Ten! Great job!","Deset! Bravo!","عشرة! أحسنت!"),bounds.midX,bounds.height*0.23,26,NSColor(hex:0xffdc69),maxWidth:bounds.width*0.8) }
         }
     }
 }

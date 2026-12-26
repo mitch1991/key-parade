@@ -14,6 +14,22 @@ final class Settings: ObservableObject {
     @Published var session = max(0,min(3,defaults.integer(forKey:"sessionLimit"))) { didSet { Self.defaults.set(session, forKey:"sessionLimit") } }
     @Published var autoUpdate = defaults.object(forKey:"autoUpdate") as? Bool ?? true { didSet { Self.defaults.set(autoUpdate, forKey:"autoUpdate") } }
     @Published var soundTheme = max(0,min(SoundTheme.allCases.count-1,defaults.integer(forKey:"soundTheme"))) { didSet { Self.defaults.set(soundTheme,forKey:"soundTheme") } }
+    @Published var language = LearningLanguage(rawValue:defaults.string(forKey:"learningLanguage") ?? "") ?? .english { didSet { Self.defaults.set(language.rawValue,forKey:"learningLanguage") } }
+    @Published var croatianFallback = defaults.object(forKey:"croatianFallback") as? Bool ?? true { didSet { Self.defaults.set(croatianFallback,forKey:"croatianFallback") } }
+    @Published private var localizedNames = defaults.dictionary(forKey:"localizedNames") as? [String:String] ?? [:] { didSet { Self.defaults.set(localizedNames,forKey:"localizedNames") } }
+    var currentName: String {
+        get {
+            if language == .english { return childName }
+            if let name = localizedNames[language.rawValue] { return name }
+            if language == .serbianLatin { return SerbianScript.latin(childName) }
+            if language == .serbianCyrillic { return SerbianScript.cyrillic(childName) }
+            return ""
+        }
+        set {
+            let value = String(newValue.prefix(32))
+            if language == .english { childName = value } else { localizedNames[language.rawValue] = value }
+        }
+    }
     @Published var pronounce = defaults.object(forKey:"pronounce") as? Bool ?? true { didSet { Self.defaults.set(pronounce,forKey:"pronounce") } }
     @Published var trail = defaults.object(forKey:"mouseTrail") as? Bool ?? true { didSet { Self.defaults.set(trail,forKey:"mouseTrail") } }
     @Published var friends = defaults.object(forKey:"interactiveFriends") as? Bool ?? true { didSet { Self.defaults.set(friends,forKey:"interactiveFriends") } }
@@ -115,6 +131,22 @@ final class App:NSObject, NSApplicationDelegate {
                 }
                 preview.draw(preview.bounds)
             }
+            // Exercise localized glyphs, long captions, and Arabic shaping in all activities.
+            for language in LearningLanguage.allCases {
+                preview.language = language
+                preview.childName = language == .arabic ? "ليلى" : "Ljubica"
+                for mode in PlayMode.allCases {
+                    preview.mode = mode.rawValue
+                    preview.pops.removeAll()
+                    preview.beginActivity(now:now)
+                    if mode.isMiniGame {
+                        for code in 0..<15 { _ = preview.activityHit(code,point:nil,now:now) }
+                    } else {
+                        for code in 0..<60 { preview.add(code,now:now) }
+                    }
+                    preview.draw(preview.bounds)
+                }
+            }
             preview.showPIN()
             preview.draw(preview.bounds)
             image.unlockFocus()
@@ -174,8 +206,8 @@ final class App:NSObject, NSApplicationDelegate {
     func start() {
         guard stage == nil, let display = home.screen ?? NSScreen.main else { return }
         settings.trusted = AXIsProcessTrusted()
-        if settings.mode == PlayMode.name.rawValue && nameLetters(settings.childName).isEmpty {
-            settings.message = "Enter a name with at least one letter to start My name mode."
+        if settings.mode == PlayMode.name.rawValue && settings.language.nicknameLetters(settings.currentName).isEmpty {
+            settings.message = settings.language == .arabic ? "Enter a name with Arabic letters to start My name mode." : "Enter a name with at least one letter to start My name mode."
             return
         }
         if !settings.trusted {
@@ -192,7 +224,7 @@ final class App:NSObject, NSApplicationDelegate {
         if settings.sound {
             sounds.volume = Float(settings.volume)
             sounds.prepare()
-            if settings.pronounce { _ = voice }
+            if settings.pronounce { voice.configure(language:settings.language,allowCroatian:settings.croatianFallback) }
         }
         guard keyboard.start() else {
             keyboard.stop()
@@ -207,7 +239,8 @@ final class App:NSObject, NSApplicationDelegate {
         activeWorldIndex = settings.worldIndex
         canvas.world = worlds[activeWorldIndex]
         canvas.mode = settings.mode
-        canvas.childName = settings.childName
+        canvas.language = settings.language
+        canvas.childName = settings.currentName
         canvas.trailEnabled = settings.trail
         canvas.friendsEnabled = settings.friends
         canvas.celebrateEnabled = settings.celebrate
@@ -264,7 +297,7 @@ final class App:NSObject, NSApplicationDelegate {
         }
         if settings.celebrate && stage.count % 25 == 0 { stage.celebration = last; stage.celebrationCount = stage.count }
         let volume = Float(stage.isCalm ? min(settings.volume,0.25) : settings.volume)
-        if settings.sound && settings.pronounce, let spoken = item.pronunciation {
+        if settings.sound && settings.pronounce && voice.available, let spoken = item.pronunciation {
             if stage.mode == PlayMode.counting.rawValue { pendingPrompt = spoken }
             if last-lastSpeech > 0.5, voice.say(spoken,volume:volume) {
                 lastSpeech = last
@@ -312,7 +345,7 @@ final class App:NSObject, NSApplicationDelegate {
         }
         let drawFrame = t-lastFrame >= 1.0/30
         if let prompt = stage.activityTick(now:t,drawFrame:drawFrame) { pendingPrompt = prompt }
-        if settings.sound && settings.pronounce && settings.volume > 0, let prompt = pendingPrompt, t-lastSpeech > 0.5 {
+        if settings.sound && settings.pronounce && settings.volume > 0 && voice.available, let prompt = pendingPrompt, t-lastSpeech > 0.5 {
             if voice.say(prompt,volume:Float(settings.volume)) { lastSpeech = t; pendingPrompt = nil }
         }
         let hasTrail = stage.sampleTrail(p,now:t)
@@ -448,6 +481,52 @@ if CommandLine.arguments.contains("--self-test") {
             precondition(game.successes == 1 && game.solvedAt == nil)
         }
     }
+    for language in LearningLanguage.allCases {
+        let expectedCount = language == .english ? 26 : (language.isSerbian ? 30 : 28)
+        precondition(language.alphabet.count == expectedCount)
+        let mapped = (0..<128).compactMap(language.keyboardLetter)
+        precondition(Set(mapped) == Set(language.alphabet))
+        for code in 0..<128 {
+            let item = playItem(mode:.alphabet,code:code,world:worlds[0],name:"",count:0,language:language)
+            precondition(language.alphabet.contains(item.glyph) && item.pronunciation == language.letterSpeech(item.glyph))
+            if let expected = language.keyboardLetter(code) { precondition(item.glyph == expected) }
+        }
+        for (i,code) in [29,18,19,20,21,23,22,26,28,25].enumerated() {
+            let item = playItem(mode:.numbers,code:code,world:worlds[0],name:"",count:0,language:language)
+            precondition(item.glyph == language.numberGlyph(i) && item.pronunciation == language.numberSpeech(i))
+        }
+        for animal in animals {
+            let item = playItem(mode:.animals,code:99,world:worlds[0],name:"",count:0,friend:animal.glyph,language:language)
+            precondition(item.caption == language.animalName(animal) && item.pronunciation == item.caption)
+        }
+        for mode in [PlayMode.findAnimal,.findShape] {
+            let validTitles = mode == .findAnimal ? animals.map(language.animalName) : learningColors.flatMap { color in LessonShape.allCases.map{language.shapeName(color,$0)} }
+            for _ in 0..<40 {
+                var game = MatchGame(mode:mode,language:language)
+                precondition(game.round.choices.allSatisfy{validTitles.contains($0.title)})
+                precondition(game.round.prompt == language.matchPrompt(game.round.target.title))
+                precondition(game.choose(game.round.answer,now:1) && game.advance(now:3))
+                precondition(game.round.language == language && validTitles.contains(game.round.target.title))
+            }
+        }
+        let board = ActivityBoard(mode:.counting,now:1,world:worlds[0],language:language)
+        for n in 1...11 {
+            let response = board.hit(code:0,point:nil,bounds:NSRect(x:0,y:0,width:800,height:600),now:2,motion:false)!
+            precondition(response.item.glyph == language.numberGlyph((n-1)%10+1))
+            precondition(response.item.pronunciation == language.numberSpeech((n-1)%10+1))
+        }
+    }
+    precondition(LearningLanguage.serbianLatin.nicknameLetters("Ljubica Džonjić") == ["LJ","U","B","I","C","A","DŽ","O","NJ","I","Ć"])
+    precondition(LearningLanguage.serbianCyrillic.nicknameLetters("Љубица") == ["Љ","У","Б","И","Ц","А"])
+    precondition(SerbianScript.latin("Љубичаста") == "Ljubičasta")
+    precondition(SerbianScript.cyrillic("Pronađi: žutu zvezdu") == "Пронађи: жуту звезду")
+    precondition(LearningLanguage.serbianCyrillic.speechText("Љубичаста",usesCroatianFallback:true) == "Ljubičasta")
+    precondition(LearningLanguage.arabic.nicknameLetters("ليلى ١٢٣") == ["ل","ي","ل","ى"])
+    precondition(LearningLanguage.arabic.nicknameLetters("Layla").isEmpty)
+    precondition(LearningLanguage.arabic.numberGlyph(10) == "١٠")
+    precondition(LearningLanguage.arabic.letterSpeech("أ") == "ألف")
+    precondition(LearningLanguage.arabic.animalName(animals[0]) == "قطة")
+    precondition(LearningLanguage.serbianCyrillic.colorName(learningColors[0]) == "Црвена")
     var balloon = BalloonGame()
     for i in 0..<6 { precondition(balloon.pop(index:nil,now:1) == i) }
     precondition(balloon.pop(index:nil,now:1.5) == nil && balloon.pop(index:0,now:1.7) == 0 && balloon.popped == 7)
@@ -460,7 +539,7 @@ if CommandLine.arguments.contains("--self-test") {
     var counting = CountingGame()
     for i in 1...20 { precondition(counting.advance() == (i-1)%10+1) }
     precondition(Set(worlds.map(\.name)).count == worlds.count && worlds.allSatisfy{!$0.friends.isEmpty})
-    print("Hold, event mask, 18 worlds, all learning modes, mini-games, random worlds, PIN and updater checks passed")
+    print("Hold, event mask, 18 worlds, all four language variants, learning modes, mini-games, random worlds, PIN and updater checks passed")
     exit(0)
 }
 let application = NSApplication.shared

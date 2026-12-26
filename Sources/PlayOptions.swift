@@ -49,6 +49,7 @@ struct PlayItem {
     var pronunciation: String? = nil
     var hue: Int? = nil
     var animal: Animal? = nil
+    var caption: String? = nil
 }
 let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init)
 func letterSound(_ letter: String) -> String {
@@ -59,29 +60,32 @@ func nameLetters(_ name: String) -> [String] {
     Array(name.uppercased().filter(\.isLetter).prefix(32)).map(String.init)
 }
 
-func playItem(mode: PlayMode, code: Int, world: World, name: String, count: Int, friend: String? = nil) -> PlayItem {
+func playItem(mode: PlayMode, code: Int, world: World, name: String, count: Int, friend: String? = nil, language: LearningLanguage = .english) -> PlayItem {
     let mapped = keyNames[code]
     switch mode {
-    case .discovery: return PlayItem(glyph:friend ?? mapped ?? world.friends.randomElement()!)
+    case .discovery:
+        let localized = language.keyboardLetter(code) ?? mapped.flatMap { Int($0).map(language.numberGlyph) }
+        let other = mapped.flatMap { alphabet.contains($0) ? nil : $0 }
+        return PlayItem(glyph:friend ?? localized ?? other ?? world.friends.randomElement()!)
     case .alphabet:
-        let letter = mapped.flatMap { alphabet.contains($0) ? $0 : nil } ?? alphabet.randomElement()!
-        return PlayItem(glyph:letter,pronunciation:letterSound(letter))
+        let letter = language.keyboardLetter(code) ?? language.alphabet.randomElement()!
+        return PlayItem(glyph:letter,pronunciation:language.letterSpeech(letter))
     case .numbers:
-        let number = mapped.flatMap { Int($0) != nil ? $0 : nil } ?? String(Int.random(in:0...9))
-        return PlayItem(glyph:number,pronunciation:number)
+        let number = mapped.flatMap(Int.init) ?? Int.random(in:0...9)
+        return PlayItem(glyph:language.numberGlyph(number),pronunciation:language.numberSpeech(number))
     case .shapes: return PlayItem(glyph:friend ?? world.friends.randomElement()!)
     case .animals:
         let animal = animals.first { $0.glyph == friend } ?? animals.randomElement()!
-        return PlayItem(glyph:animal.glyph,pronunciation:animal.name,animal:animal)
+        return PlayItem(glyph:animal.glyph,pronunciation:language.animalName(animal),animal:animal,caption:language.animalName(animal))
     case .colors:
         let color = learningColors[Int.random(in:0..<learningColors.count)]
-        return PlayItem(glyph:"●",pronunciation:color.name,hue:color.hex)
+        return PlayItem(glyph:"●",pronunciation:language.colorName(color),hue:color.hex,caption:language.colorName(color))
     case .calm: return PlayItem(glyph:["☁️","✦","🌙","♡","✧"].randomElement()!,hue:[0x7898b9,0x9b94bb,0x78b6af].randomElement()!)
     case .findAnimal,.findShape,.musician,.balloons,.counting: return PlayItem(glyph:"✦") // Dedicated activity board handles input.
     case .name:
-        let letters = nameLetters(name)
-        let letter = letters.isEmpty ? alphabet.randomElement()! : letters[max(0,count) % letters.count]
-        return PlayItem(glyph:letter,pronunciation:letterSound(letter))
+        let letters = language.nicknameLetters(name)
+        let letter = letters.isEmpty ? language.alphabet.randomElement()! : letters[max(0,count) % letters.count]
+        return PlayItem(glyph:letter,pronunciation:language.letterSpeech(letter))
     }
 }
 

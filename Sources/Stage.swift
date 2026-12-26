@@ -36,11 +36,18 @@ extension NSColor {
                   blue:CGFloat(hex&255)/255,alpha:1)
     }
 }
-func label(_ text:String, _ x:CGFloat, _ y:CGFloat, _ size:CGFloat, _ color:NSColor = .white) {
-    let font = NSFont.systemFont(ofSize:size,weight:.black)
-    let rounded = NSFont(descriptor:font.fontDescriptor.withDesign(.rounded) ?? font.fontDescriptor,size:size)!
-    let attrs:[NSAttributedString.Key:Any] = [.font:rounded,.foregroundColor:color]
-    let s = text.size(withAttributes:attrs)
+func label(_ text:String, _ x:CGFloat, _ y:CGFloat, _ size:CGFloat, _ color:NSColor = .white, maxWidth:CGFloat? = nil) {
+    func attributes(_ pointSize:CGFloat) -> [NSAttributedString.Key:Any] {
+        let font = NSFont.systemFont(ofSize:pointSize,weight:.black)
+        let rounded = NSFont(descriptor:font.fontDescriptor.withDesign(.rounded) ?? font.fontDescriptor,size:pointSize)!
+        return [.font:rounded,.foregroundColor:color]
+    }
+    var attrs = attributes(size)
+    var s = text.size(withAttributes:attrs)
+    if let maxWidth, s.width > maxWidth {
+        attrs = attributes(size * maxWidth / s.width)
+        s = text.size(withAttributes:attrs)
+    }
     text.draw(at:NSPoint(x:x-s.width/2,y:y-s.height/2),withAttributes:attrs)
 }
 struct Pop {
@@ -57,6 +64,7 @@ final class Stage: NSView {
     var motion = true
     var mode = 0
     var childName = ""
+    var language: LearningLanguage = .english
     var trailEnabled = true
     var friendsEnabled = true
     var celebrateEnabled = true
@@ -87,7 +95,7 @@ final class Stage: NSView {
 
     func beginActivity(now:Double) {
         sceneStarted = now
-        activity = isActivity ? ActivityBoard(mode:playMode,now:now,world:world) : nil
+        activity = isActivity ? ActivityBoard(mode:playMode,now:now,world:world,language:language) : nil
         needsDisplay = true
     }
     var activityPrompt:String? { activity?.prompt }
@@ -116,7 +124,7 @@ final class Stage: NSView {
 
     @discardableResult
     func add(_ code:Int, at point:NSPoint? = nil, now:Double, friend:String? = nil) -> PlayItem {
-        let item = playItem(mode:playMode,code:code,world:world,name:childName,count:max(0,count-1),friend:friend)
+        let item = playItem(mode:playMode,code:code,world:world,name:childName,count:max(0,count-1),friend:friend,language:language)
         addItem(item,at:point,now:now)
         return item
     }
@@ -124,7 +132,7 @@ final class Stage: NSView {
         let d = min(isCalm ? 114 : 180,max(2,min(bounds.height,bounds.width)*0.22)) * Double.random(in:0.69...1)
         let p = point ?? NSPoint(x:Double.random(in:d*0.6...max(d*0.6,bounds.width-d*0.6)),
                                  y:Double.random(in:d*0.6...max(d*0.6,bounds.height-d*0.9)))
-        let caption: String? = playMode == .colors || playMode == .animals ? item.pronunciation : nil
+        let caption: String? = playMode == .colors || playMode == .animals ? (item.caption ?? item.pronunciation) : nil
         pops.append(Pop(birth:now,point:p,glyph:item.glyph,hue:item.hue ?? candy.randomElement()!,
                         tilt:Double.random(in:-0.3...0.3),diameter:d,caption:caption,colorLesson:playMode == .colors))
         let limit = isCalm ? 8 : 42
@@ -317,10 +325,10 @@ final class Stage: NSView {
                 // Solid swatch with a readable color name rather than a random hue.
                 NSColor(hex:pop.hue).set(); tile.fill()
                 NSColor.white.setStroke(); tile.stroke()
-                label(caption,0,0,d*0.22,[0xffd747,0xf78630,0xf66ba8].contains(pop.hue) ? NSColor(hex:0x252038) : .white)
+                label(caption,0,0,d*0.22,[0xffd747,0xf78630,0xf66ba8].contains(pop.hue) ? NSColor(hex:0x252038) : .white,maxWidth:d*0.8)
             } else {
-                label(pop.glyph,0,pop.caption == nil ? 0 : d*0.09,d*(pop.style >= 2 ? 0.51 : 0.63))
-                if let caption = pop.caption { label(caption,0,-d*0.29,d*0.17) }
+                label(pop.glyph,0,pop.caption == nil ? 0 : d*0.09,d*(pop.style >= 2 ? 0.51 : 0.63),maxWidth:d*0.83)
+                if let caption = pop.caption { label(caption,0,-d*0.29,d*0.17,maxWidth:d*0.8) }
             }
             NSGraphicsContext.restoreGraphicsState()
         }
@@ -334,13 +342,13 @@ final class Stage: NSView {
         NSColor.white.set(); ring.lineWidth=4
         if fraction>0 { ring.stroke() }
         let score = activity?.progressLabel ?? ""
-        label(score.isEmpty ? "✦  \(count)" : score,bounds.midX,32,score.isEmpty ? 18 : 14)
+        label(score.isEmpty ? "✦  \(language.numberGlyph(count))" : score,bounds.midX,32,score.isEmpty ? 18 : 14)
         if celebrateEnabled, !isCalm, !isActivity, let celebration, now-celebration < 2.1 {
             let rect = NSRect(x:bounds.midX-130,y:bounds.height*0.75,width:260,height:70)
             NSColor(hex:0x252b53).withAlphaComponent(0.93).set()
             NSBezierPath(roundedRect:rect,xRadius:28,yRadius:28).fill()
-            label("★  \(celebrationCount) pops!  ★",rect.midX,rect.midY+10,25,NSColor(hex:0xffdc69))
-            label("Wonderful!",rect.midX,rect.midY-17,16)
+            label(language.translated("★  \(celebrationCount) pops!  ★","★  \(celebrationCount) pogodaka!  ★","★  \(language.numberGlyph(celebrationCount))  ★"),rect.midX,rect.midY+10,25,NSColor(hex:0xffdc69),maxWidth:240)
+            label(language.translated("Wonderful!","Bravo!","رائع!"),rect.midX,rect.midY-17,16)
         }
         if pinVisible { drawPIN() }
     }
